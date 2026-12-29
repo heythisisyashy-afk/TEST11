@@ -1,0 +1,3 @@
+# SPA fallback for client-side routes (/, /login, /app/*, /m/*, /t/*, /track/*, /k/* ...).
+# Static files (assets, sw.js, manifest.webmanifest, icon.svg) are still served directly.
+/*    /index.html   200

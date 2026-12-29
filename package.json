@@ -1,0 +1,34 @@
+{
+  "name": "restro-os",
+  "private": true,
+  "version": "1.0.0",
+  "description": "RestroOS - complete restaurant management ecosystem",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "npm run dev --workspace @restro/api",
+    "dev:web": "npm run dev --workspace @restro/web",
+    "build": "npm run build --workspace @restro/shared && npm run build --workspace @restro/api && npm run build --workspace @restro/web",
+    "db:migrate": "npm run db:migrate --workspace @restro/api",
+    "db:seed": "npm run db:seed --workspace @restro/api",
+    "db:reset": "npm run db:reset --workspace @restro/api",
+    "create-admin": "npm run create-admin --workspace @restro/api --",
+    "test": "npm run test --workspace @restro/api && npm run test --workspace @restro/web",
+    "typecheck": "npm run typecheck --workspace @restro/api && npm run typecheck --workspace @restro/web",
+    "deploy:web": "npm run build --workspace @restro/web && wrangler pages deploy apps/web/dist --project-name restro-os --branch main --commit-dirty=true"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "wrangler": "^4.177.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "esbuild@0.25.12": true
+  }
+}

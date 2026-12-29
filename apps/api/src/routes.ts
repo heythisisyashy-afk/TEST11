@@ -1,0 +1,40 @@
+import type { Express } from 'express';
+import { authRouter } from './modules/auth/routes.js';
+import { platformRouter } from './modules/platform/routes.js';
+import { restaurantRouter } from './modules/restaurant/routes.js';
+import { customerRouter } from './modules/customer/routes.js';
+import { posRouter } from './modules/pos/routes.js';
+import { kitchenRouter } from './modules/kitchen/routes.js';
+import { waiterRouter } from './modules/waiter/routes.js';
+import { kioskRouter } from './modules/kiosk/routes.js';
+import { adminRouter } from './modules/admin/routes.js';
+import { inventoryRouter } from './modules/inventory/routes.js';
+import { crmRouter } from './modules/crm/routes.js';
+import { reservationsRouter } from './modules/reservations/routes.js';
+import { deliveryRouter } from './modules/delivery/routes.js';
+import { notificationsRouter } from './modules/notifications/routes.js';
+import { geoRouter } from './modules/geo/routes.js';
+import { aiRouter } from './modules/ai/routes.js';
+import { reportsRouter } from './modules/reports/routes.js';
+import { invoicesRouter } from './modules/invoices/routes.js';
+
+export function registerRoutes(app: Express): void {
+  app.use('/api/auth', authRouter);
+  app.use('/api/platform', platformRouter);
+  app.use('/api/restaurant', restaurantRouter);
+  app.use('/api/customer', customerRouter);
+  app.use('/api/pos', posRouter);
+  app.use('/api/kitchen', kitchenRouter);
+  app.use('/api/waiter', waiterRouter);
+  app.use('/api/kiosk', kioskRouter);
+  app.use('/api/admin', adminRouter);
+  app.use('/api/inventory', inventoryRouter);
+  app.use('/api/crm', crmRouter);
+  app.use('/api/reservations', reservationsRouter);
+  app.use('/api/delivery', deliveryRouter);
+  app.use('/api/notifications', notificationsRouter);
+  app.use('/api/geo', geoRouter);
+  app.use('/api/ai', aiRouter);
+  app.use('/api/reports', reportsRouter);
+  app.use('/api/invoices', invoicesRouter);
+}

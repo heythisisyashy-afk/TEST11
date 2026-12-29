@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.local
+.env.*.local
+.env.production
+.wrangler/
+tools/
+*.log
+.DS_Store
+data/
+.vite/
+*.tsbuildinfo

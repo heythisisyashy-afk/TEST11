@@ -1,0 +1,53 @@
+# Render Blueprint (https://render.com/docs/blueprint-spec) for hosting the RestroOS API.
+#
+# Usage: push this repository to GitHub, then in Render choose "New +" -> "Blueprint" and pick the repo.
+# Render creates the PostgreSQL database and the API web service, wires DATABASE_URL automatically and
+# generates a strong JWT_SECRET. After the first deploy, rebuild the Cloudflare Pages frontend with the
+# service URL (see docs/DEPLOYMENT.md -> "Going to production").
+#
+# Notes:
+# - The free plan is fine for a pilot; it sleeps after inactivity and its PostgreSQL expires after the
+#   free window, so use a paid plan + backups for a real restaurant. Adjust `plan:` values as needed.
+# - `GOOGLE_CLIENT_ID` is prompted for (sync:false). Leave it empty to keep Google sign-in disabled.
+
+databases:
+  - name: restroos-db
+    databaseName: restro_os
+    user: restro
+    plan: free
+
+services:
+  - type: web
+    name: restroos-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_DRIVER
+        value: pg
+      - key: DATABASE_URL
+        fromDatabase:
+          name: restroos-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        value: https://restro-os.pages.dev
+      - key: PUBLIC_WEB_URL
+        value: https://restro-os.pages.dev
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: PAYMENT_PROVIDER
+        value: dev
+      - key: WHATSAPP_PROVIDER
+        value: dev
+      - key: SMS_PROVIDER
+        value: dev
+      - key: EMAIL_PROVIDER
+        value: dev
+      - key: STORAGE_DRIVER
+        value: local

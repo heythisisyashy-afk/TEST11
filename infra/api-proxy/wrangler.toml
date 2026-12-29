@@ -1,0 +1,8 @@
+name = "restroos-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Overwritten on every deploy by scripts/tunnel-agent.mjs with the current tunnel origin.
+[vars]
+API_ORIGIN = "https://example.invalid"
