@@ -206,7 +206,9 @@ async function startServeo() {
     '-o', 'StrictHostKeyChecking=no',
     '-o', `UserKnownHostsFile=${KNOWN_HOSTS}`,
     '-o', 'ConnectTimeout=15',
-    '-o', 'ServerAliveInterval=30',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=3',
+    '-o', 'TCPKeepAlive=yes',
     '-o', 'ExitOnForwardFailure=yes',
     '-R', `80:localhost:${API_PORT}`, 'serveo.net',
   ];
@@ -315,31 +317,50 @@ async function reconnect() {
 
 async function loop() {
   let ticks = 0;
+  let tunnelFailures = 0;
   while (!stopping) {
     try {
-      await ensureApi();
-
-      if (tunnel) {
-        if (!(await probeApi(tunnel.url))) {
-          log('tunnel health check failed; reconnecting');
+      const apiOk = await ensureApi();
+      if (apiOk) {
+        if (!tunnel) {
+          tunnelFailures = 0;
           await reconnect();
+        } else {
+          // A free tunnel can miss a single probe (brief 502, interstitial page, network blip). Reconnecting
+          // forces a new random tunnel URL and a Worker redeploy (~1 minute of downtime), so only replace
+          // the tunnel after three failed rounds, with an immediate second chance in each round.
+          let healthy = await probeApi(tunnel.url);
+          if (!healthy) {
+            await sleep(3_000);
+            healthy = await probeApi(tunnel.url);
+          }
+          if (healthy) {
+            tunnelFailures = 0;
+          } else {
+            tunnelFailures += 1;
+            if (tunnelFailures >= 3) {
+              log(`tunnel did not answer ${tunnelFailures} health checks in a row; reconnecting`);
+              tunnelFailures = 0;
+              await reconnect();
+            } else {
+              log(`tunnel health check failed (${tunnelFailures}/3); retrying before reconnecting`);
+            }
+          }
         }
-      } else {
-        await reconnect();
-      }
 
-      if (tunnel) {
-        if (workerSyncedUrl !== tunnel.url) {
-          await syncWorker(tunnel.url);
-        } else if (ticks % 6 === 0) {
-          // Safety net: confirm the worker still points at this tunnel and serves API responses.
-          const origin = await workerOrigin();
-          if (origin !== tunnel.url) {
-            log(`worker points at ${origin === null ? 'an unreachable origin' : origin || '(nothing)'} instead of ${tunnel.url}; resyncing`);
-            workerSyncedUrl = '';
+        if (tunnel) {
+          if (workerSyncedUrl !== tunnel.url) {
             await syncWorker(tunnel.url);
-          } else if (!(await probeApi(WORKER))) {
-            log('worker health check failed although the origin matches; will re-check on the next loop');
+          } else if (ticks % 6 === 0) {
+            // Safety net: confirm the worker still points at this tunnel and serves API responses.
+            const origin = await workerOrigin();
+            if (origin !== tunnel.url) {
+              log(`worker points at ${origin === null ? 'an unreachable origin' : origin || '(nothing)'} instead of ${tunnel.url}; resyncing`);
+              workerSyncedUrl = '';
+              await syncWorker(tunnel.url);
+            } else if (!(await probeApi(WORKER))) {
+              log('worker health check failed although the origin matches; will re-check on the next loop');
+            }
           }
         }
       }
