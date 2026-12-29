@@ -245,6 +245,7 @@ async function syncWorker(url) {
   if (current === url && await probeApi(WORKER)) {
     workerSyncedUrl = url;
     saveState({ workerSyncedUrl: url, workerSyncedAt: new Date().toISOString() });
+    log(`worker proxy is live: ${WORKER} -> ${url}`);
     return true;
   }
   if (Date.now() - lastSyncAttempt < 12_000) return false;
@@ -263,7 +264,9 @@ async function syncWorker(url) {
     log(`worker deploy failed (exit ${result.status}): ${tail.slice(0, 400)}`);
     return false;
   }
-  for (let attempt = 0; attempt < 6; attempt++) {
+  // Cloudflare can serve the previous Worker version from some edges for up to ~a minute after a deploy.
+  // Wait for the first deploy to converge instead of redeploying in a loop (redeploys reset that window).
+  for (let attempt = 0; attempt < 32; attempt++) {
     if ((await workerOrigin()) === url && await probeApi(WORKER)) {
       workerSyncedUrl = url;
       saveState({ workerSyncedUrl: url, workerSyncedAt: new Date().toISOString() });
