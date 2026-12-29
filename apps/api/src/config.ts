@@ -107,6 +107,7 @@ export const config = {
   oauth: {
     // Google Identity Services client ID (…apps.googleusercontent.com). When set, "Continue with Google"
     // is enabled on the login/register pages (the API verifies the ID token audience against this value).
-    googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() ?? '',
+    // Strip ALL whitespace: client IDs pasted into hosting dashboards are often hard-wrapped across lines.
+    googleClientId: (process.env.GOOGLE_CLIENT_ID ?? '').replace(/\s+/g, ''),
   },
 } as const;
