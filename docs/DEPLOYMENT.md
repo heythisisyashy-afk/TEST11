@@ -183,6 +183,8 @@ Google sign-in (optional): the login page ("Continue with Google") and register 
 
 While `GOOGLE_CLIENT_ID` is blank the button stays visible but explains that Google sign-in is not switched on; it never fakes a login.
 
+Troubleshooting: the client **secret** is not used by this flow and does not need to be stored anywhere. If clicking the Google button opens a popup saying **"Access blocked: Authorization Error — no registered origin" (Error 401: invalid_client)**, the site's origin is missing from the OAuth client: add `https://restro-os.pages.dev` under **Authorized JavaScript origins** of that exact client ID, save, wait a few minutes and retry in a fresh tab. The button itself may look fine before this is fixed because Google renders it client-side without checking the origin. If the popup shows "Error 403: access_denied" / "app has not completed the Google verification process", add your Google account under **OAuth consent screen → Test users** or publish the consent screen.
+
 Caveats of this approach:
 
 - It is a demo bridge, not permanent hosting: the API, database and tunnel live on this machine. If the machine sleeps/shuts down or loses internet, the live site returns "API temporarily offline" until it is back and the agent reconnects. With `-InstallStartup` the agent starts automatically at Windows logon (shortcut in the Startup folder).
