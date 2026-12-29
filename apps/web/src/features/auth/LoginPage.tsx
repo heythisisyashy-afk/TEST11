@@ -244,27 +244,30 @@ export default function LoginPage() {
                 </p>
               )}
 
-              <div className="mt-6">
-                <div className="flex items-center gap-3">
-                  <div className="h-px flex-1 bg-white/10" />
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-white/35">Demo quick fill</span>
-                  <div className="h-px flex-1 bg-white/10" />
+              {/* Demo credentials belong to the local development seed only; production builds never show them. */}
+              {import.meta.env.DEV && (
+                <div className="mt-6">
+                  <div className="flex items-center gap-3">
+                    <div className="h-px flex-1 bg-white/10" />
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-white/35">Demo quick fill</span>
+                    <div className="h-px flex-1 bg-white/10" />
+                  </div>
+                  <p className="mt-3 text-xs text-white/45">Pick a role to prefill credentials (development seed).</p>
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {DEMOS.map((d) => (
+                      <button
+                        key={d.email}
+                        type="button"
+                        onClick={() => fillDemo(d)}
+                        className="group rounded-xl border border-white/10 bg-white/5 px-2 py-2.5 text-left transition hover:border-ember-500/40 hover:bg-white/10"
+                      >
+                        <span className={`inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-bold ${d.tone}`}>{d.label}</span>
+                        <p className="mt-1 truncate text-[11px] text-white/50 group-hover:text-white/70">{d.email.split('@')[0]}</p>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <p className="mt-3 text-xs text-white/45">Pick a role to prefill credentials (development seed).</p>
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  {DEMOS.map((d) => (
-                    <button
-                      key={d.email}
-                      type="button"
-                      onClick={() => fillDemo(d)}
-                      className="group rounded-xl border border-white/10 bg-white/5 px-2 py-2.5 text-left transition hover:border-ember-500/40 hover:bg-white/10"
-                    >
-                      <span className={`inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-bold ${d.tone}`}>{d.label}</span>
-                      <p className="mt-1 truncate text-[11px] text-white/50 group-hover:text-white/70">{d.email.split('@')[0]}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              )}
             </Card>
 
             <p className="mt-6 text-center text-sm text-white/50">
