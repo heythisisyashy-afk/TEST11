@@ -143,6 +143,22 @@ The Cloudflare Worker proxy (`infra/api-proxy`) and `scripts/tunnel-agent.mjs` a
 - [ ] Automated database backups + restore test, uptime check on `/health`, log/error monitoring, and a load test with the expected dinner-rush devices.
 - [ ] Privacy policy, terms and data-handling/legal requirements in place; repository under git with CI running `npm run typecheck` and `npm test`.
 
+#### Paid upgrade, backups and housekeeping (Render)
+
+The free Render web service sleeps when idle and its free PostgreSQL expires after the free window. Before real restaurant data matters:
+
+1. **Add a payment method**: Render dashboard → account menu → **Billing** → add card.
+2. **Upgrade the API service**: open `restroos-api` → **Settings** → instance type/plan → **Starter** (always-on, no cold starts) → save. Wait for the deploy to go live.
+3. **Upgrade the database**: open `restroos-db` → **Settings** → plan → **Starter** (paid PostgreSQL does not expire and includes automated daily backups with point-in-time restore — confirm restore points appear under the database's **Backups** section, and test a restore on a fork before relying on it).
+4. **Do not click “Manual sync” on the blueprint yet**: `render.yaml` still says `plan: free`, and a sync applies the file. Update the two `plan:` values in `render.yaml` to `starter` first (one-line commit), then syncing is safe and also applies the WhatsApp/AI credential prompts.
+5. **Bootstrap the platform admin** (Shell is available on paid instances): open `restroos-api` → **Shell** and run
+   `npm run create-admin -- --email you@example.com --password 'a-long-passphrase-12+-chars' --name 'Your Name'`.
+   Never paste this password into chat/tickets — run it only in the shell.
+6. **Remove verification workspaces** created during deployment testing (dry-run first, then confirm), also from the Shell:
+   `npm run cleanup-test` then `npm run cleanup-test -- --confirm`.
+7. **Publish the Google consent screen** (Google Cloud Console → OAuth consent screen → Publish app) so any Google account can sign in, not just test users. Also reset the OAuth client secret if it was ever shared outside the console — this app never needs the secret.
+8. **Providers**: WhatsApp works by setting `WHATSAPP_PROVIDER` to a non-`dev` value plus `WHATSAPP_API_URL` / `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_ID` (Meta Cloud API) in the service env. Payments/email/SMS currently call per-restaurant webhook URLs configured in the database (Settings → Integrations) — a native Razorpay/Stripe/Twilio/SMTP adapter is separate development work, not just credentials. Uploads stay on the container disk (`STORAGE_DRIVER=local`) until an object-storage driver (R2/S3) is implemented; treat menu photos as temporary until then.
+
 ### Temporary live demo from this machine (stable Worker proxy + tunnel agent)
 
 When no Node host is available yet, the live PWA talks to a **fixed Cloudflare Worker URL** instead of an ephemeral tunnel URL:

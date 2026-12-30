@@ -11,6 +11,7 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:reset": "tsx src/db/reset.ts",
     "create-admin": "tsx src/db/create-admin.ts",
+    "cleanup-test": "tsx src/db/cleanup-test.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"

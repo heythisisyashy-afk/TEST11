@@ -16,6 +16,7 @@
     "db:seed": "npm run db:seed --workspace @restro/api",
     "db:reset": "npm run db:reset --workspace @restro/api",
     "create-admin": "npm run create-admin --workspace @restro/api --",
+    "cleanup-test": "npm run cleanup-test --workspace @restro/api --",
     "test": "npm run test --workspace @restro/api && npm run test --workspace @restro/web",
     "typecheck": "npm run typecheck --workspace @restro/api && npm run typecheck --workspace @restro/web",
     "deploy:web": "npm run build --workspace @restro/web && wrangler pages deploy apps/web/dist --project-name restro-os --branch main --commit-dirty=true"

@@ -8,7 +8,12 @@
 # Notes:
 # - The free plan is fine for a pilot; it sleeps after inactivity and its PostgreSQL expires after the
 #   free window, so use a paid plan + backups for a real restaurant. Adjust `plan:` values as needed.
+#   IMPORTANT: after upgrading plans in the dashboard, update the `plan:` values below to match
+#   BEFORE clicking "Manual sync" — a blueprint sync applies this file and would revert the upgrade.
 # - `GOOGLE_CLIENT_ID` is prompted for (sync:false). Leave it empty to keep Google sign-in disabled.
+# - WhatsApp (Meta Cloud API) credentials are prompted for (sync:false); leave empty for the dev
+#   adapter. Payments/email/SMS are NOT env-configured: they use per-restaurant webhook configs
+#   stored in the database (Settings -> Integrations), or a native gateway adapter.
 
 databases:
   - name: restroos-db
@@ -45,9 +50,19 @@ services:
         value: dev
       - key: WHATSAPP_PROVIDER
         value: dev
+      - key: WHATSAPP_API_URL
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_ID
+        sync: false
       - key: SMS_PROVIDER
         value: dev
       - key: EMAIL_PROVIDER
         value: dev
+      - key: AI_PROVIDER
+        value: none
+      - key: AI_API_KEY
+        sync: false
       - key: STORAGE_DRIVER
         value: local
