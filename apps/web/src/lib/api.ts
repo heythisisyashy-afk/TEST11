@@ -41,6 +41,56 @@ export interface ApiOptions {
   qrToken?: string;
 }
 
+const NETWORK_ERROR_MESSAGE =
+  'Could not reach the server. It may still be waking up after being idle (free hosting sleeps when unused) — wait a few seconds and try again.';
+
+/**
+ * Fetch with wake-up resilience for the free-tier hosted API: when Render wakes a sleeping
+ * instance, the first request(s) can hang or fail with a network error / 502 / 503 for ~30–50 s.
+ * Safe requests (GET/HEAD) and auth endpoints are retried with backoff; other mutations are
+ * never retried automatically (they carry idempotency keys or must not be replayed blindly).
+ */
+const WAKE_RETRY_DELAYS_MS = [1500, 4000, 9000, 18000];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithWakeRetry(path: string, init: RequestInit, method: string): Promise<Response> {
+  const retryable = ['GET', 'HEAD'].includes(method) || path.startsWith('/api/auth/');
+  let lastError: unknown;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const response = await fetch(path, init);
+      const wakeStatus = [502, 503, 504].includes(response.status);
+      if (wakeStatus && retryable && attempt < WAKE_RETRY_DELAYS_MS.length && !init.signal?.aborted) {
+        await sleep(WAKE_RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      return response;
+    } catch (error) {
+      lastError = error;
+      const aborted = init.signal?.aborted;
+      if (error instanceof TypeError && retryable && !aborted && attempt < WAKE_RETRY_DELAYS_MS.length) {
+        await sleep(WAKE_RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
+function toNetworkError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  return new ApiError(0, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE);
+}
+
+// Fire-and-forget wake-up ping (production builds against an absolute API origin only), so a
+// sleeping free-tier instance starts booting while the user is still typing their credentials.
+if (import.meta.env.PROD && /^https?:\/\//.test(BASE)) {
+  fetch(`${BASE}/health`, { keepalive: true }).catch(() => undefined);
+}
+
 async function decode<T>(response: Response): Promise<T> {
   const text = await response.text();
   let json: { success?: boolean; data?: T; error?: { code?: string; message?: string; details?: unknown } } = {};
@@ -55,11 +105,15 @@ async function refreshAccess(): Promise<boolean> {
   const refresh = tokens.getRefresh();
   if (!refresh) return false;
   try {
-    const response = await fetch(`${BASE}/api/auth/refresh`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ refreshToken: refresh }),
-    });
+    const response = await fetchWithWakeRetry(
+      `${BASE}/api/auth/refresh`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: refresh }),
+      },
+      'POST',
+    );
     const json = await decode<{ accessToken: string; refreshToken: string }>(response);
     tokens.set(json.accessToken, json.refreshToken);
     return true;
@@ -80,12 +134,22 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}, r
   }
   if (options.qrToken) headers['x-qr-token'] = options.qrToken;
 
-  const response = await fetch(`${BASE}${path.startsWith('/') ? path : `/${path}`}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    signal: options.signal,
-  });
+  const method = options.method ?? 'GET';
+  let response: Response;
+  try {
+    response = await fetchWithWakeRetry(
+      `${BASE}${path.startsWith('/') ? path : `/${path}`}`,
+      {
+        method,
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: options.signal,
+      },
+      method,
+    );
+  } catch (error) {
+    throw toNetworkError(error);
+  }
 
   if (response.status === 401 && retry && options.auth !== false) {
     if (await refreshAccess()) return api<T>(path, options, false);
@@ -117,7 +181,12 @@ export async function fetchBlob(path: string): Promise<Blob> {
   if (access) headers.authorization = `Bearer ${access}`;
   const branch = tokens.getBranch();
   if (branch) headers['x-branch-id'] = branch;
-  const response = await fetch(`${BASE}${path.startsWith('/') ? path : `/${path}`}`, { headers });
+  let response: Response;
+  try {
+    response = await fetchWithWakeRetry(`${BASE}${path.startsWith('/') ? path : `/${path}`}`, { headers }, 'GET');
+  } catch (error) {
+    throw toNetworkError(error);
+  }
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
     try {
@@ -153,7 +222,12 @@ export async function downloadProtected(path: string, fallbackName: string): Pro
   if (access) headers.authorization = `Bearer ${access}`;
   const branch = tokens.getBranch();
   if (branch) headers['x-branch-id'] = branch;
-  const response = await fetch(`${BASE}${path.startsWith('/') ? path : `/${path}`}`, { headers });
+  let response: Response;
+  try {
+    response = await fetchWithWakeRetry(`${BASE}${path.startsWith('/') ? path : `/${path}`}`, { headers }, 'GET');
+  } catch (error) {
+    throw toNetworkError(error);
+  }
   if (!response.ok) throw new ApiError(response.status, 'REQUEST_FAILED', `Download failed (${response.status})`);
   const disposition = response.headers.get('content-disposition') ?? '';
   const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);

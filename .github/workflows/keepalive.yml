@@ -1,0 +1,21 @@
+name: Keep Render API awake
+
+# The free Render web service spins down after ~15 minutes without traffic, which makes the
+# first sign-in after an idle period slow (cold start ~30-60s). This scheduled ping keeps the
+# hosted API warm. GitHub cron can be delayed at peak times, so this is a mitigation, not a
+# guarantee — a paid always-on Render plan removes cold starts entirely.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping the hosted RestroOS API health endpoint
+        run: |
+          curl -fsS --max-time 100 \
+            https://restroos-api-yvvl.onrender.com/health \
+            || echo "Health ping failed (service may be waking); the web app retries automatically."

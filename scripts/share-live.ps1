@@ -116,7 +116,7 @@ if ($Stop) {
   if ($listener) { Stop-Process -Id $listener.OwningProcess -Force -ErrorAction SilentlyContinue }
   $stateFile = Join-Path $tools 'agent-state.json'
   if (Test-Path $stateFile) { Remove-Item $stateFile -Force -ErrorAction SilentlyContinue }
-  Write-Host 'Stopped the tunnel agent, the tunnel and the local API. The live site will show "API temporarily offline" until you run this script again.'
+  Write-Host 'Stopped the tunnel agent, the tunnel and the local API. The hosted live site (Render API) is unaffected; only the local tunnel demo dataset is now offline.'
   return
 }
 
@@ -149,6 +149,9 @@ if (-not $live) {
 Write-Host "API is live through the Worker proxy: $WorkerUrl"
 
 # --- 3. Point the PWA at the Worker URL (one-time; the URL never changes) -----------------------------
+# Hosted guard: if apps/web/.env.production already points at a real hosted API (e.g. Render),
+# never overwrite it with the PC-tunnel Worker URL. The live site must keep working with this
+# machine shut down. Delete apps/web/.env.production to return to the tunnel demo mode.
 $hostName = $WorkerUrl -replace '^https?://', ''
 $envFile = Join-Path $root 'apps\web\.env.production'
 $content = @(
@@ -158,7 +161,11 @@ $content = @(
   "VITE_WS_URL=wss://$hostName"
 ) -join "`n"
 $previous = if (Test-Path $envFile) { (Get-Content $envFile -Raw).Trim() } else { '' }
-if ($previous -ne $content) {
+$hostedApi = ($previous -match 'VITE_API_URL=\S+') -and ($previous -notmatch [regex]::Escape($WorkerUrl))
+if ($hostedApi) {
+  Write-Host 'Hosted API detected in apps/web/.env.production — leaving the deployed PWA untouched.'
+  Write-Host 'The live site keeps using the hosted API and does not depend on this machine.'
+} elseif ($previous -ne $content) {
   Set-Content -Path $envFile -Value $content -Encoding ASCII
   Write-Host 'Deploying the PWA with the stable API origin...'
   $env:WRANGLER_HIDE_BANNER = 'true'
