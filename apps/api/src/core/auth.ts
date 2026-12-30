@@ -194,7 +194,13 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     const user = await loadAuthUser(payload.sub);
     if (!user) throw errors.unauthorized();
     const requestedBranch = req.get('x-branch-id');
-    if (requestedBranch && !user.isPlatform && !user.branchIds.includes(requestedBranch)) {
+    const branchUsable = !requestedBranch || user.isPlatform || user.branchIds.includes(requestedBranch);
+    // Session bootstrap must survive a stale branch header stored by the browser (e.g. a branch
+    // UUID from a previous dataset/environment): /api/auth/me falls back to the user's first
+    // branch instead of failing, so the client can repair its stored branch. Data routes keep
+    // rejecting branch headers the account cannot use.
+    const isSessionBootstrap = /(^|\/)api\/auth\/me(\?|$)/.test(req.originalUrl);
+    if (!branchUsable && !isSessionBootstrap) {
       throw errors.forbidden('Branch is not available to this account');
     }
     req.ctx = {
@@ -202,7 +208,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       roles: user.roles,
       restaurantId: user.restaurantId,
       branchIds: user.branchIds,
-      activeBranchId: requestedBranch ?? user.branchIds[0],
+      activeBranchId: branchUsable ? requestedBranch ?? user.branchIds[0] : user.branchIds[0],
       isPlatform: user.isPlatform,
       ip: req.ip,
       userAgent: req.get('user-agent') ?? undefined,

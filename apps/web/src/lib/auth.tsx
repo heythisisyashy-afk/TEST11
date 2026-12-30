@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AuthUser, Permission, Role } from '@restro/shared';
-import { api, fetchMe, loginRequest, tokens } from './api';
+import { ApiError, api, fetchMe, loginRequest, tokens } from './api';
 
 interface Me {
   user: AuthUser;
@@ -32,7 +32,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!tokens.getAccess()) { setMe(null); setReady(true); return; }
     try {
-      const data = await fetchMe();
+      let data;
+      try {
+        data = await fetchMe();
+      } catch (error) {
+        // A stale branch ID in localStorage (previous dataset/environment) makes the API reject
+        // every authenticated request with 403. Drop it and retry once so the session bootstrap
+        // can repair the stored branch instead of wiping an otherwise valid login.
+        if (!(error instanceof ApiError) || error.status !== 403) throw error;
+        tokens.clearBranch();
+        data = await fetchMe();
+      }
       setMe(data);
       if (data.activeBranchId) tokens.setBranch(data.activeBranchId);
     } catch {

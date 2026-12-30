@@ -30,6 +30,28 @@ describe('authentication API', () => {
     expect(response.body.data.user.branchIds.length).toBeGreaterThan(0);
   });
 
+  it('tolerates a stale x-branch-id on /api/auth/me but still rejects it on data routes', async () => {
+    const login = await request(app).post('/api/auth/login').send({
+      email: 'owner@spiceroute.dev', password: 'Owner@123',
+    });
+    expect(login.status).toBe(200);
+    const token = login.body.data.accessToken as string;
+    const staleBranch = '00000000-0000-4000-8000-000000000000';
+
+    const me = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .set('x-branch-id', staleBranch);
+    expect(me.status).toBe(200);
+    expect(me.body.data.activeBranchId).toBe(login.body.data.user.branchIds[0]);
+
+    const tables = await request(app)
+      .get('/api/restaurant/tables')
+      .set('Authorization', `Bearer ${token}`)
+      .set('x-branch-id', staleBranch);
+    expect(tables.status).toBe(403);
+  });
+
   it('rejects invalid credentials and unauthenticated access', async () => {
     const badLogin = await request(app).post('/api/auth/login').send({
       email: 'owner@spiceroute.dev', password: 'wrong-password',

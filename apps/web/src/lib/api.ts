@@ -24,12 +24,16 @@ export const tokens = {
     localStorage.setItem(ACCESS_KEY, access);
     if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
   },
+  // Clearing a session also clears the stored branch: branch IDs belong to one account/dataset,
+  // and a leftover branch from a previous environment makes every authenticated request fail.
   clear: () => {
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
+    localStorage.removeItem(BRANCH_KEY);
   },
   getBranch: () => localStorage.getItem(BRANCH_KEY) ?? undefined,
   setBranch: (id: string) => localStorage.setItem(BRANCH_KEY, id),
+  clearBranch: () => localStorage.removeItem(BRANCH_KEY),
 };
 
 export interface ApiOptions {

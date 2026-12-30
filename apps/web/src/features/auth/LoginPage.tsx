@@ -46,6 +46,7 @@ export default function LoginPage() {
         : { email: identifier.trim().toLowerCase(), password };
       const data = await api<LoginResponse>('/api/auth/login', { method: 'POST', auth: false, body });
       tokens.set(data.accessToken, data.refreshToken);
+      tokens.clearBranch(); // a branch stored by a previous dataset/environment would 403 every next request
       await refresh();
       // Navigate via hard replace to ensure clean state; AuthProvider will see tokens.
       window.location.replace('/app');
@@ -65,6 +66,7 @@ export default function LoginPage() {
     try {
       const data = await api<LoginResponse>('/api/auth/google', { method: 'POST', auth: false, body: { credential } });
       tokens.set(data.accessToken, data.refreshToken);
+      tokens.clearBranch();
       await refresh();
       window.location.replace('/app');
     } catch (err) {

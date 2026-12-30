@@ -81,6 +81,7 @@ export default function RegisterPage() {
             },
           });
       tokens.set(data.accessToken, data.refreshToken);
+      tokens.clearBranch(); // a branch stored by a previous dataset/environment would 403 every next request
       await refresh();
       toast('Welcome to RestroOS!', `${restaurantName.trim()} is ready — your first branch has been created.`);
       window.location.replace('/app/dashboard');
