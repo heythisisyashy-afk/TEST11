@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { PaymentMethod } from '@restro/shared';
 import { config } from '../config.js';
 import { getDb, type Database } from '../db/index.js';
@@ -29,9 +29,111 @@ export interface PaymentResult {
   gatewayRef: string | null;
 }
 
+const ONLINE_PAYMENT_METHODS = ['upi', 'card', 'online'] as const;
+
+export function razorpayConfigured(): boolean {
+  return Boolean(config.integrations.razorpayKeyId && config.integrations.razorpayKeySecret);
+}
+
+function razorpayAuthHeader(): string {
+  const raw = `${config.integrations.razorpayKeyId}:${config.integrations.razorpayKeySecret}`;
+  return `Basic ${Buffer.from(raw).toString('base64')}`;
+}
+
+/** Creates a Razorpay order (amount in paise/minor units) for Checkout.js. */
+export async function createRazorpayOrder(input: {
+  amount: number;
+  orderId: string;
+  restaurantId: string;
+  branchId: string;
+}): Promise<{ id: string; amount: number; currency: string }> {
+  if (!razorpayConfigured()) throw new Error('Razorpay is not configured on this server');
+  const response = await fetch('https://api.razorpay.com/v1/orders', {
+    method: 'POST',
+    headers: { authorization: razorpayAuthHeader(), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      amount: input.amount,
+      currency: 'INR',
+      receipt: input.orderId.slice(0, 40),
+      payment_capture: 1,
+      notes: { orderId: input.orderId, restaurantId: input.restaurantId, branchId: input.branchId },
+    }),
+  });
+  const json = (await response.json().catch(() => ({}))) as {
+    id?: string;
+    amount?: number;
+    currency?: string;
+    error?: { description?: string };
+  };
+  if (!response.ok || !json.id) {
+    throw new Error(`Razorpay order creation failed (${response.status})${json.error?.description ? `: ${json.error.description}` : ''}`);
+  }
+  return { id: json.id, amount: Number(json.amount ?? input.amount), currency: String(json.currency ?? 'INR') };
+}
+
+/** Verifies the Checkout.js signature: HMAC_SHA256(secret, razorpay_order_id + '|' + razorpay_payment_id). */
+export function verifyRazorpaySignature(input: { orderId: string; paymentId: string; signature: string }): boolean {
+  const secret = config.integrations.razorpayKeySecret;
+  if (!secret) return false;
+  const expected = createHmac('sha256', secret).update(`${input.orderId}|${input.paymentId}`).digest('hex');
+  const actual = Buffer.from(input.signature.trim().toLowerCase(), 'utf8');
+  const wanted = Buffer.from(expected, 'utf8');
+  return actual.length === wanted.length && timingSafeEqual(actual, wanted);
+}
+
+export interface RazorpayPaymentInfo {
+  id: string;
+  orderId: string;
+  status: string;
+  amount: number;
+  currency: string;
+  method: string;
+}
+
+/** Fetches a payment from Razorpay to confirm capture status and amount before recording it. */
+export async function fetchRazorpayPayment(paymentId: string): Promise<RazorpayPaymentInfo> {
+  if (!razorpayConfigured()) throw new Error('Razorpay is not configured on this server');
+  const response = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+    headers: { authorization: razorpayAuthHeader() },
+  });
+  const json = (await response.json().catch(() => ({}))) as {
+    id?: string;
+    order_id?: string;
+    status?: string;
+    amount?: number;
+    currency?: string;
+    method?: string;
+    error?: { description?: string };
+  };
+  if (!response.ok || !json.id) {
+    throw new Error(`Razorpay payment lookup failed (${response.status})${json.error?.description ? `: ${json.error.description}` : ''}`);
+  }
+  return {
+    id: json.id,
+    orderId: String(json.order_id ?? ''),
+    status: String(json.status ?? ''),
+    amount: Number(json.amount ?? 0),
+    currency: String(json.currency ?? 'INR'),
+    method: String(json.method ?? 'online'),
+  };
+}
+
 async function gatewayAuthorise(input: ProcessPaymentInput): Promise<{ ok: boolean; ref: string | null; status: 'paid' | 'authorized' | 'failed'; error?: string }> {
   const provider = config.integrations.paymentProvider;
   if (provider === 'dev') return { ok: true, ref: input.gatewayRef ?? `dev_${randomUUID()}`, status: 'paid' };
+  if (provider === 'razorpay') {
+    // Cash/other manual methods are recorded by staff as before. Online methods must arrive with a
+    // Razorpay payment id that the verify endpoint has already signature-checked (pay_…).
+    if (!(ONLINE_PAYMENT_METHODS as readonly string[]).includes(input.method)) {
+      return { ok: true, ref: input.gatewayRef ?? null, status: 'paid' };
+    }
+    const ref = input.gatewayRef ?? '';
+    if (!/^pay_[A-Za-z0-9]+$/.test(ref)) {
+      return { ok: false, ref: null, status: 'failed', error: 'Online payments must be verified through Razorpay checkout first' };
+    }
+    const status = input.metadata?.razorpayStatus === 'authorized' ? 'authorized' : 'paid';
+    return { ok: true, ref, status };
+  }
   const settingsRow = await getDb().query<{ config: { apiUrl?: string; token?: string } }>(
     `SELECT config FROM integration_configs WHERE restaurant_id = $1 AND provider = 'payment' AND enabled = true`,
     [input.restaurantId],

@@ -89,6 +89,36 @@ const PAYMENT_ICONS: Record<PaymentMethod, ReactNode> = {
   other: <Wallet className="h-5 w-5" />,
 };
 
+/* ------------------------- Razorpay Checkout (optional) ------------------------- */
+
+interface RazorpayCheckoutInstance {
+  open: () => void;
+  on: (event: string, handler: (response: never) => void) => void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => RazorpayCheckoutInstance;
+  }
+}
+
+let razorpayScriptLoad: Promise<boolean> | null = null;
+
+function loadRazorpayCheckout(): Promise<boolean> {
+  if (window.Razorpay) return Promise.resolve(true);
+  if (!razorpayScriptLoad) {
+    razorpayScriptLoad = new Promise<boolean>((resolve) => {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(Boolean(window.Razorpay));
+      script.onerror = () => { razorpayScriptLoad = null; resolve(false); };
+      document.head.appendChild(script);
+    });
+  }
+  return razorpayScriptLoad;
+}
+
 /* ---------------------------------- page ----------------------------------- */
 export default function PosPage() {
   const { toast } = useToast();
@@ -179,6 +209,15 @@ export default function PosPage() {
     enabled: Boolean(order?.id),
     queryFn: () => api<unknown>(`/api/pos/orders/${order!.id}/payments`),
   });
+
+  const gatewayQuery = useQuery({
+    queryKey: ['pos', 'payment-gateway', order?.id],
+    enabled: payOpen && Boolean(order?.id),
+    queryFn: () => api<unknown>(`/api/pos/orders/${order!.id}/payment-gateway`),
+  });
+  const gateway = asRecord(gatewayQuery.data);
+  const razorpayKeyId = gateway.provider === 'razorpay' ? String(gateway.keyId ?? '') : '';
+  const useRazorpay = Boolean(razorpayKeyId) && (payMethod === 'upi' || payMethod === 'card' || payMethod === 'online');
 
   const customerQuery = useQuery({
     queryKey: ['pos', 'customers', phoneQuery],
@@ -401,6 +440,61 @@ export default function PosPage() {
       setPayAmount('');
       setPayReference('');
       toast('Payment recorded', 'Receipt totals refreshed from server.');
+      invalidateAll();
+      void queryClient.invalidateQueries({ queryKey: ['pos', 'payments', activeOrder?.id] });
+      void queryClient.invalidateQueries({ queryKey: ['pos', 'order', activeOrder?.id] });
+    },
+    onError: (error) => toast('Payment failed', errorMessage(error), 'error'),
+  });
+
+  const razorpayPayment = useMutation({
+    mutationFn: async () => {
+      const amountMinor = toMinor(Number(payAmount || 0));
+      const created = asRecord(await api<unknown>(`/api/pos/orders/${activeOrder!.id}/payments/razorpay/create-order`, {
+        method: 'POST',
+        body: { amount: amountMinor },
+      }));
+      if (!(await loadRazorpayCheckout()) || !window.Razorpay) {
+        throw new Error('Could not load Razorpay checkout. Check the connection and try again.');
+      }
+      const key = paymentKeyRef.current;
+      return new Promise<unknown>((resolve, reject) => {
+        const checkout = new window.Razorpay!({
+          key: razorpayKeyId,
+          order_id: String(created.razorpayOrderId ?? ''),
+          amount: Number(created.amount ?? amountMinor),
+          currency: String(created.currency ?? 'INR'),
+          name: 'RestroOS',
+          description: 'Restaurant payment',
+          theme: { color: '#f97316' },
+          handler: (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+            api<unknown>(`/api/pos/orders/${activeOrder!.id}/payments/razorpay/verify`, {
+              method: 'POST',
+              headers: { 'Idempotency-Key': key },
+              body: {
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+                idempotencyKey: key,
+              },
+            }).then(resolve).catch(reject);
+          },
+        });
+        checkout.on('payment.failed', (response: never) => {
+          const failed = asRecord(response);
+          const error = asRecord(failed.error);
+          reject(new Error(String(error.description ?? 'The payment did not complete. Please try again.')));
+        });
+        checkout.open();
+      });
+    },
+    onSuccess: (data) => {
+      setOrder((previous) => mergeOrder(previous, data));
+      paymentKeyRef.current = idempotencyKey();
+      setPayOpen(false);
+      setPayAmount('');
+      setPayReference('');
+      toast('Payment completed', 'Razorpay payment verified and recorded.');
       invalidateAll();
       void queryClient.invalidateQueries({ queryKey: ['pos', 'payments', activeOrder?.id] });
       void queryClient.invalidateQueries({ queryKey: ['pos', 'order', activeOrder?.id] });
@@ -869,13 +963,20 @@ export default function PosPage() {
         open={payOpen}
         onClose={() => setPayOpen(false)}
         title={`Record ${PAYMENT_LABELS[payMethod]} payment`}
-        footer={<><Button variant="ghost" onClick={() => setPayOpen(false)}>Cancel</Button><Button icon={<CheckCircle2 className="h-4 w-4" />} loading={recordPayment.isPending} onClick={() => recordPayment.mutate()}>Record payment</Button></>}
+        footer={<><Button variant="ghost" onClick={() => setPayOpen(false)}>Cancel</Button>{useRazorpay
+          ? <Button icon={<CreditCard className="h-4 w-4" />} loading={razorpayPayment.isPending} onClick={() => razorpayPayment.mutate()}>Pay with Razorpay</Button>
+          : <Button icon={<CheckCircle2 className="h-4 w-4" />} loading={recordPayment.isPending} onClick={() => recordPayment.mutate()}>Record payment</Button>}</>}
       >
         <div className="space-y-3">
           <Field label="Amount (₹)" hint={`Outstanding: ${money(orderDue)}. Partial payments are supported.`}>
             <Input value={payAmount} onChange={(event) => setPayAmount(event.target.value)} inputMode="decimal" autoFocus />
           </Field>
-          <Field label="Reference / UPI ID (optional)"><Input value={payReference} onChange={(event) => setPayReference(event.target.value)} placeholder="Transaction reference" /></Field>
+          {useRazorpay && (
+            <div className="rounded-xl border border-ember-500/30 bg-ember-500/10 p-3 text-xs text-ember-700 dark:text-ember-200">
+              You’ll continue to Razorpay’s secure checkout (UPI, cards, netbanking, wallets). The payment is only recorded here after Razorpay verifies it.
+            </div>
+          )}
+          {!useRazorpay && <Field label="Reference / UPI ID (optional)"><Input value={payReference} onChange={(event) => setPayReference(event.target.value)} placeholder="Transaction reference" /></Field>}
           <div className="rounded-xl bg-ink-50 p-3 text-xs text-ink-500 dark:bg-ink-800/50">Idempotency key: <span className="font-mono">{paymentKeyRef.current.slice(0, 18)}…</span></div>
         </div>
       </Modal>

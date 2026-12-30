@@ -12,8 +12,11 @@
 #   BEFORE clicking "Manual sync" — a blueprint sync applies this file and would revert the upgrade.
 # - `GOOGLE_CLIENT_ID` is prompted for (sync:false). Leave it empty to keep Google sign-in disabled.
 # - WhatsApp (Meta Cloud API) credentials are prompted for (sync:false); leave empty for the dev
-#   adapter. Payments/email/SMS are NOT env-configured: they use per-restaurant webhook configs
-#   stored in the database (Settings -> Integrations), or a native gateway adapter.
+#   adapter. Payments use the native Razorpay adapter when PAYMENT_PROVIDER=razorpay plus
+#   RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET (sync:false prompts below — enter secrets only in the
+#   dashboard, never in git). Email/SMS use per-restaurant webhook configs stored in the database
+#   (Settings -> Integrations). PAYMENT_PROVIDER/WHATSAPP_PROVIDER are sync:false so values set in
+#   the dashboard are preserved across blueprint syncs.
 
 databases:
   - name: restroos-db
@@ -47,9 +50,15 @@ services:
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: PAYMENT_PROVIDER
-        value: dev
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
       - key: WHATSAPP_PROVIDER
-        value: dev
+        sync: false
       - key: WHATSAPP_API_URL
         sync: false
       - key: WHATSAPP_TOKEN

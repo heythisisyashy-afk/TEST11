@@ -11,7 +11,10 @@ import { idempotent } from '../../core/idempotency.js';
 import { calcTotals } from '../../core/money.js';
 import { notify } from '../../core/notifications.js';
 import { createOrder, getOrderView, updateOrderStatus } from '../../core/orders.js';
-import { processPayment, refundPayment } from '../../core/payments.js';
+import { config } from '../../config.js';
+import {
+  createRazorpayOrder, fetchRazorpayPayment, processPayment, razorpayConfigured, refundPayment, verifyRazorpaySignature,
+} from '../../core/payments.js';
 import { realtime } from '../../core/realtime.js';
 import { getDb } from '../../db/index.js';
 
@@ -597,6 +600,140 @@ posRouter.post('/orders/:id/payments', requirePerm(PERMISSIONS.POS_ACCESS, PERMI
     if (result.status === 'failed') {
       await flagSuspicious({ restaurantId, branchId, actorId: innerReq.ctx.user?.id, kind: 'payment_failed', subject: String(order.order_no), details: { amount: input.amount, method: input.method }, severity: 40, req: innerReq });
       return { status: 402, body: { success: false, error: { code: 'PAYMENT_FAILED', message: 'Payment could not be completed' }, data: result } };
+    }
+    const view = await getOrderView(orderId);
+    realtime.publish([`order:${orderId}`, `branch:${branchId}`, `tenant:${restaurantId}`], 'payment.updated', { orderId, payment: result, paymentStatus: view?.paymentStatus });
+    return { status: 201, body: { success: true, data: { payment: result, order: view } } };
+  })(req, res, next),
+);
+
+posRouter.get('/orders/:id/payment-gateway', requirePerm(PERMISSIONS.POS_ACCESS), asyncHandler(async (req, res) => {
+  const restaurantId = requireRestaurant(req);
+  const orderId = parseId(req.params.id, 'order id');
+  await loadOrderOrThrow(orderId, restaurantId);
+  const provider = config.integrations.paymentProvider;
+  if (provider === 'razorpay' && razorpayConfigured()) {
+    return ok(res, { provider: 'razorpay', keyId: config.integrations.razorpayKeyId });
+  }
+  return ok(res, { provider, configured: false });
+}));
+
+posRouter.post('/orders/:id/payments/razorpay/create-order', requirePerm(PERMISSIONS.POS_ACCESS, PERMISSIONS.PAYMENT_PROCESS), asyncHandler(async (req, res) => {
+  if (config.integrations.paymentProvider !== 'razorpay' || !razorpayConfigured()) {
+    throw errors.badRequest('Razorpay is not configured on this server');
+  }
+  const restaurantId = requireRestaurant(req);
+  const branchId = requireBranch(req);
+  const orderId = parseId(req.params.id, 'order id');
+  const input = z.object({ amount: z.number().int().positive() }).parse(req.body);
+  const db = getDb();
+  const order = await loadOrderOrThrow(orderId, restaurantId);
+  if (String(order.branch_id) !== branchId) throw errors.forbidden('Order belongs to a different branch');
+  if (String(order.status) === 'cancelled') throw errors.unprocessable('Cannot take payment for a cancelled order');
+  const paid = await db.query<{ sum: string | null }>(
+    `SELECT SUM(amount)::text AS sum FROM payments WHERE order_id = $1 AND status IN ('paid','authorized')`,
+    [orderId],
+  );
+  const balance = Math.max(0, Number(order.total) - Number(paid.rows[0]?.sum ?? 0));
+  if (input.amount > balance) {
+    throw errors.badRequest(`Payment amount exceeds balance. Balance due: ${balance}`);
+  }
+  let razorpayOrder;
+  try {
+    razorpayOrder = await createRazorpayOrder({ amount: input.amount, orderId, restaurantId, branchId });
+  } catch (error) {
+    throw errors.badRequest(error instanceof Error ? error.message : 'Razorpay order creation failed');
+  }
+  return ok(res, { razorpayOrderId: razorpayOrder.id, keyId: config.integrations.razorpayKeyId, amount: razorpayOrder.amount, currency: razorpayOrder.currency });
+}));
+
+posRouter.post('/orders/:id/payments/razorpay/verify', requirePerm(PERMISSIONS.POS_ACCESS, PERMISSIONS.PAYMENT_PROCESS), (req, res, next) =>
+  idempotent('pos.payment', async (innerReq) => {
+    if (config.integrations.paymentProvider !== 'razorpay' || !razorpayConfigured()) {
+      return { status: 400, body: { success: false, error: { code: 'PAYMENT_NOT_CONFIGURED', message: 'Razorpay is not configured on this server' } } };
+    }
+    const restaurantId = requireRestaurant(innerReq);
+    const branchId = requireBranch(innerReq);
+    const orderId = parseId(innerReq.params.id, 'order id');
+    const input = z.object({
+      razorpayOrderId: z.string().min(1).max(200),
+      razorpayPaymentId: z.string().min(1).max(200),
+      razorpaySignature: z.string().min(1).max(200),
+      idempotencyKey: z.string().min(8).max(200),
+    }).parse(innerReq.body);
+    const verified = verifyRazorpaySignature({
+      orderId: input.razorpayOrderId,
+      paymentId: input.razorpayPaymentId,
+      signature: input.razorpaySignature,
+    });
+    if (!verified) {
+      return { status: 401, body: { success: false, error: { code: 'PAYMENT_VERIFICATION_FAILED', message: 'Razorpay signature verification failed' } } };
+    }
+    const db = getDb();
+    const order = await loadOrderOrThrow(orderId, restaurantId);
+    if (String(order.branch_id) !== branchId) throw errors.forbidden('Order belongs to a different branch');
+    if (String(order.status) === 'cancelled') throw errors.unprocessable('Cannot take payment for a cancelled order');
+
+    const existing = await db.query<{ id: string; status: string; amount: number; method: string }>(
+      `SELECT id, status, amount, method FROM payments WHERE gateway = 'razorpay' AND gateway_ref = $1 AND order_id = $2 AND status IN ('paid','authorized') LIMIT 1`,
+      [input.razorpayPaymentId, orderId],
+    );
+    if (existing.rows[0]) {
+      const view = await getOrderView(orderId);
+      const row = existing.rows[0];
+      return {
+        status: 200,
+        body: {
+          success: true,
+          data: {
+            payment: { id: row.id, status: row.status, amount: Number(row.amount), method: row.method, gatewayRef: input.razorpayPaymentId },
+            order: view,
+            duplicate: true,
+          },
+        },
+      };
+    }
+
+    let gatewayPayment;
+    try {
+      gatewayPayment = await fetchRazorpayPayment(input.razorpayPaymentId);
+    } catch (error) {
+      return {
+        status: 502,
+        body: { success: false, error: { code: 'PAYMENT_GATEWAY_ERROR', message: error instanceof Error ? error.message : 'Razorpay payment lookup failed' } },
+      };
+    }
+    if (gatewayPayment.orderId !== input.razorpayOrderId) {
+      return { status: 400, body: { success: false, error: { code: 'PAYMENT_ORDER_MISMATCH', message: 'Razorpay payment does not belong to this checkout order' } } };
+    }
+    if (!['captured', 'authorized'].includes(gatewayPayment.status)) {
+      return { status: 402, body: { success: false, error: { code: 'PAYMENT_NOT_CAPTURED', message: `Razorpay payment is ${gatewayPayment.status || 'not captured yet'}` } } };
+    }
+    const paid = await db.query<{ sum: string | null }>(
+      `SELECT SUM(amount)::text AS sum FROM payments WHERE order_id = $1 AND status IN ('paid','authorized')`,
+      [orderId],
+    );
+    const balance = Math.max(0, Number(order.total) - Number(paid.rows[0]?.sum ?? 0));
+    if (gatewayPayment.amount <= 0 || gatewayPayment.amount > balance) {
+      return { status: 400, body: { success: false, error: { code: 'PAYMENT_AMOUNT_INVALID', message: 'Razorpay payment amount does not match the balance due' } } };
+    }
+
+    const method = gatewayPayment.method === 'upi' ? 'upi' : gatewayPayment.method === 'card' ? 'card' : 'online';
+    const result = await processPayment({
+      restaurantId, branchId, orderId, amount: gatewayPayment.amount, method,
+      gatewayRef: gatewayPayment.id,
+      metadata: {
+        idempotencyKey: input.idempotencyKey,
+        razorpayOrderId: input.razorpayOrderId,
+        ...(gatewayPayment.status === 'authorized' ? { razorpayStatus: 'authorized' } : {}),
+      },
+      createdBy: innerReq.ctx.user?.id ?? null,
+      customerId: order.customer_id ? String(order.customer_id) : null,
+      customerPhone: order.customer_phone ? String(order.customer_phone) : null,
+      guestId: order.guest_id ? String(order.guest_id) : null,
+    });
+    if (result.status === 'failed') {
+      return { status: 402, body: { success: false, error: { code: 'PAYMENT_FAILED', message: 'Payment could not be recorded' }, data: result } };
     }
     const view = await getOrderView(orderId);
     realtime.publish([`order:${orderId}`, `branch:${branchId}`, `tenant:${restaurantId}`], 'payment.updated', { orderId, payment: result, paymentStatus: view?.paymentStatus });

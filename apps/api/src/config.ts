@@ -17,6 +17,11 @@ const integrationSettings = {
   smsProvider: process.env.SMS_PROVIDER ?? 'dev',
   emailProvider: process.env.EMAIL_PROVIDER ?? 'dev',
   paymentProvider: process.env.PAYMENT_PROVIDER ?? 'dev',
+  // Native Razorpay checkout (PAYMENT_PROVIDER=razorpay). dashboard values are often hard-wrapped
+  // when pasted, so strip all whitespace. The key secret must only live in host env settings.
+  razorpayKeyId: (process.env.RAZORPAY_KEY_ID ?? '').replace(/\s+/g, ''),
+  razorpayKeySecret: (process.env.RAZORPAY_KEY_SECRET ?? '').replace(/\s+/g, ''),
+  razorpayWebhookSecret: (process.env.RAZORPAY_WEBHOOK_SECRET ?? '').replace(/\s+/g, ''),
   aiProvider: process.env.AI_PROVIDER ?? 'none',
   aiApiKey: process.env.AI_API_KEY ?? '',
 };
@@ -66,6 +71,9 @@ if (isProd) {
   if (integrationSettings.whatsappProvider === 'dev') devProviderNotes.push('WHATSAPP_PROVIDER=dev: WhatsApp messages are only logged, never sent');
   if (integrationSettings.smsProvider === 'dev') devProviderNotes.push('SMS_PROVIDER=dev: SMS messages are only logged, never sent');
   if (integrationSettings.emailProvider === 'dev') devProviderNotes.push('EMAIL_PROVIDER=dev: emails are only logged, never sent');
+  if (integrationSettings.paymentProvider === 'razorpay' && (!integrationSettings.razorpayKeyId || !integrationSettings.razorpayKeySecret)) {
+    devProviderNotes.push('PAYMENT_PROVIDER=razorpay but RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET are missing: online payments will fail');
+  }
   for (const note of devProviderNotes) console.warn(`[config] ${note}`);
   if (isLocalOrigin(publicWebUrl)) {
     console.warn('[config] PUBLIC_WEB_URL/WEB_ORIGIN point at localhost; guest QR codes will not open on customer phones.');
