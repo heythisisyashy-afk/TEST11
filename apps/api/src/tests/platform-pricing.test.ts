@@ -163,6 +163,27 @@ describe('per-restaurant pricing (platform admin -> owner record)', () => {
     expect(bView.body.data.history).toHaveLength(0);
   });
 
+  it('creates the first subscription when the restaurant has none yet', async () => {
+    const owner = await registerOwner('g');
+    // Simulate a hosted workspace registered before any plan existed (no subscription row).
+    await getDb().query('DELETE FROM subscriptions WHERE restaurant_id = $1', [owner.restaurantId]);
+    const put = await request(app)
+      .put(`/api/platform/restaurants/${owner.restaurantId}/pricing`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ planName: 'Growth', amountMinor: 249_900, billingCycle: 'monthly', status: 'active', note: 'First plan' });
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    expect(put.body.data.subscription.effectiveAmountMinor).toBe(249_900);
+    expect(put.body.data.historyEntry.action).toBe('subscription_created');
+    expect(put.body.data.historyEntry.oldAmountMinor).toBeNull();
+
+    const ownerView = await request(app)
+      .get('/api/restaurant/billing/subscription')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .set('x-branch-id', owner.branchId);
+    expect(ownerView.body.data.subscription.effectiveAmountMinor).toBe(249_900);
+    expect(ownerView.body.data.history).toHaveLength(1);
+  });
+
   it('validates pricing input', async () => {
     const owner = await registerOwner('f');
     const negative = await request(app)

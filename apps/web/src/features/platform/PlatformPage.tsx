@@ -34,7 +34,11 @@ interface RestaurantRow {
   id: string; name: string; slug: string; legalName: string | null; gstin: string | null; phone: string | null; email: string | null;
   address: Record<string, unknown>; currency: string; timezone: string; status: string; approvedAt: string | null; createdAt: string; updatedAt: string;
   branchCount: number; staffCount: number; orderCount: number; gmv30d: number; customerCount: number; ownerName: string | null; ownerEmail: string | null;
-  subscription: { id: string; planCode: string; planName: string; status: string; currentPeriodStart: string | null; currentPeriodEnd: string | null; trialEndsAt: string | null } | null;
+  subscription: {
+    id: string; planCode: string; planName: string; status: string;
+    amountMinor: number | null; billingCycle: string; currency: string; effectiveAmountMinor: number;
+    currentPeriodStart: string | null; currentPeriodEnd: string | null; trialEndsAt: string | null;
+  } | null;
 }
 interface RestaurantsResponse {
   page: number; limit: number; total: number;
@@ -52,6 +56,12 @@ interface SubscriptionRow {
   planId: string; planCode: string; planName: string; priceMonthly: number; priceYearly: number; status: string;
   amountMinor: number | null; billingCycle: string; currency: string; effectiveAmountMinor: number;
   trialEndsAt: string | null; currentPeriodStart: string | null; currentPeriodEnd: string | null; createdAt: string;
+}
+
+interface PricingInitial {
+  planId: string; planName?: string; status: string;
+  amountMinor: number | null; billingCycle: string; currency: string;
+  trialEndsAt: string | null; currentPeriodEnd: string | null; createdAt?: string | null;
 }
 
 interface PricingHistoryEntry {
@@ -399,6 +409,7 @@ function RestaurantsTab() {
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
   const [statusTarget, setStatusTarget] = useState<{ restaurant: RestaurantRow; next: 'approved' | 'pending' | 'suspended' } | null>(null);
+  const [pricingFor, setPricingFor] = useState<RestaurantRow | null>(null);
   const limit = 12;
 
   useEffect(() => {
@@ -548,6 +559,7 @@ function RestaurantsTab() {
               {selected.subscription ? (
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                   <div><dt className="text-ink-400">Plan</dt><dd className="mt-0.5 font-semibold">{selected.subscription.planName} <span className="font-mono text-[10px] text-ink-400">({selected.subscription.planCode})</span></dd></div>
+                  <div><dt className="text-ink-400">Price</dt><dd className="tabular mt-0.5 font-semibold">{money(selected.subscription.effectiveAmountMinor)}/{selected.subscription.billingCycle === 'yearly' ? 'year' : 'month'}{selected.subscription.amountMinor !== null && <span className="ml-1 rounded-full bg-ember-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-ember-700 dark:bg-ember-900/40 dark:text-ember-300">custom</span>}</dd></div>
                   <div><dt className="text-ink-400">Status</dt><dd className="mt-0.5"><Badge tone={subStatus(selected.subscription.status).tone}>{subStatus(selected.subscription.status).label}</Badge></dd></div>
                   <div><dt className="text-ink-400">Trial ends</dt><dd className="mt-0.5 font-semibold">{selected.subscription.trialEndsAt ? dateTime(selected.subscription.trialEndsAt) : '—'}</dd></div>
                   <div><dt className="text-ink-400">Period ends</dt><dd className="mt-0.5 font-semibold">{selected.subscription.currentPeriodEnd ? dateTime(selected.subscription.currentPeriodEnd) : '—'}</dd></div>
@@ -555,9 +567,28 @@ function RestaurantsTab() {
               ) : (
                 <p className="text-xs text-ink-400">No subscription is attached to this restaurant.</p>
               )}
+              <Button size="sm" className="mt-3" icon={<IndianRupee className="h-4 w-4" />} onClick={() => setPricingFor(selected)}>
+                {selected.subscription ? 'Manage pricing' : 'Set pricing'}
+              </Button>
             </div>
           </div>
         </Drawer>
+      )}
+
+      {pricingFor && (
+        <PricingModal
+          restaurantId={pricingFor.id}
+          restaurantName={pricingFor.name}
+          restaurantSlug={pricingFor.slug}
+          initial={pricingFor.subscription ? {
+            planId: pricingFor.subscription.id, planName: pricingFor.subscription.planName, status: pricingFor.subscription.status,
+            amountMinor: pricingFor.subscription.amountMinor, billingCycle: pricingFor.subscription.billingCycle, currency: pricingFor.subscription.currency,
+            trialEndsAt: pricingFor.subscription.trialEndsAt, currentPeriodEnd: pricingFor.subscription.currentPeriodEnd,
+            createdAt: pricingFor.subscription.currentPeriodStart,
+          } : null}
+          onClose={() => setPricingFor(null)}
+          onSaved={(message) => { setPricingFor(null); setOpenId(null); invalidate(); toast('Pricing updated', message); }}
+        />
       )}
 
       {statusTarget && (
@@ -844,32 +875,43 @@ function SubscriptionsTab() {
       </Card>
 
       {editing && (
-        <SubscriptionModal
-          subscription={editing}
-          plans={plans.data ?? []}
+        <PricingModal
+          restaurantId={editing.restaurantId}
+          restaurantName={editing.restaurantName}
+          restaurantSlug={editing.restaurantSlug}
+          initial={{
+            planId: editing.planId, planName: editing.planName, status: editing.status,
+            amountMinor: editing.amountMinor, billingCycle: editing.billingCycle, currency: editing.currency,
+            trialEndsAt: editing.trialEndsAt, currentPeriodEnd: editing.currentPeriodEnd, createdAt: editing.createdAt,
+          }}
           onClose={() => setEditing(null)}
-          onSaved={(message) => { setEditing(null); invalidate(); toast('Subscription updated', message); }}
+          onSaved={(message) => { setEditing(null); invalidate(); toast('Pricing updated', message); }}
         />
       )}
     </div>
   );
 }
 
-function SubscriptionModal({ subscription, plans, onClose, onSaved }: { subscription: SubscriptionRow; plans: Plan[]; onClose: () => void; onSaved: (message: string) => void }) {
+function PricingModal({ restaurantId, restaurantName, restaurantSlug, initial, onClose, onSaved }: {
+  restaurantId: string; restaurantName: string; restaurantSlug: string; initial: PricingInitial | null;
+  onClose: () => void; onSaved: (message: string) => void;
+}) {
   const { toast } = useToast();
-  const [planId, setPlanId] = useState(subscription.planId);
-  const [status, setStatus] = useState(subscription.status);
-  const [periodEnd, setPeriodEnd] = useState(toLocalInput(subscription.currentPeriodEnd));
-  const [trialEnd, setTrialEnd] = useState(toLocalInput(subscription.trialEndsAt));
+  const [planId, setPlanId] = useState(initial?.planId ?? '');
+  const [status, setStatus] = useState(initial?.status ?? 'trialing');
+  const [periodEnd, setPeriodEnd] = useState(toLocalInput(initial?.currentPeriodEnd));
+  const [trialEnd, setTrialEnd] = useState(toLocalInput(initial?.trialEndsAt));
   const [saving, setSaving] = useState(false);
-  const [billingCycle, setBillingCycle] = useState(subscription.billingCycle === 'yearly' ? 'yearly' : 'monthly');
-  const [customPrice, setCustomPrice] = useState(subscription.amountMinor !== null ? String(subscription.amountMinor / 100) : '');
+  const [billingCycle, setBillingCycle] = useState(initial?.billingCycle === 'yearly' ? 'yearly' : 'monthly');
+  const [customPrice, setCustomPrice] = useState(initial?.amountMinor != null ? String(initial.amountMinor / 100) : '');
   const [newPlanName, setNewPlanName] = useState('');
   const [note, setNote] = useState('');
+  const plansQuery = useQuery<Plan[]>({ queryKey: ['platform-plans'], queryFn: () => api('/api/platform/plans') });
+  const plans = plansQuery.data ?? [];
   const selectedPlan = plans.find((p) => p.id === planId);
   const historyQuery = useQuery<PricingResponse>({
-    queryKey: ['platform-pricing', subscription.restaurantId],
-    queryFn: () => api(`/api/platform/restaurants/${subscription.restaurantId}/pricing`),
+    queryKey: ['platform-pricing', restaurantId],
+    queryFn: () => api(`/api/platform/restaurants/${restaurantId}/pricing`),
   });
   const history = historyQuery.data?.history ?? [];
 
@@ -880,15 +922,19 @@ function SubscriptionModal({ subscription, plans, onClose, onSaved }: { subscrip
       toast('Invalid custom price', 'Enter the price in rupees, or leave it blank to use the plan catalogue price.', 'error');
       return;
     }
+    if (!newPlanName.trim() && !planId) {
+      toast('Select a plan', 'Pick a plan from the dropdown or type a new plan name.', 'error');
+      return;
+    }
     setSaving(true);
     try {
-      const result = await api<PricingResponse>(`/api/platform/restaurants/${subscription.restaurantId}/pricing`, {
+      const result = await api<PricingResponse>(`/api/platform/restaurants/${restaurantId}/pricing`, {
         method: 'PUT',
         body: {
           ...(newPlanName.trim() ? { planName: newPlanName.trim() } : { planId }),
           amountMinor,
           billingCycle,
-          currency: subscription.currency || 'INR',
+          currency: initial?.currency || 'INR',
           status,
           currentPeriodEnd: fromLocalInput(periodEnd),
           trialEndsAt: fromLocalInput(trialEnd),
@@ -898,20 +944,20 @@ function SubscriptionModal({ subscription, plans, onClose, onSaved }: { subscrip
       const savedSub = result.subscription;
       const effective = savedSub ? money(savedSub.effectiveAmountMinor) : '';
       const cycleLabel = billingCycle === 'yearly' ? 'year' : 'month';
-      onSaved(`${subscription.restaurantName} is now on ${newPlanName.trim() || selectedPlan?.name || subscription.planName} at ${effective}/${cycleLabel} (${subStatus(status).label.toLowerCase()}). The owner can see this under Settings → Plan & billing.`);
+      onSaved(`${restaurantName} is now on ${newPlanName.trim() || selectedPlan?.name || initial?.planName || 'the selected plan'} at ${effective}/${cycleLabel} (${subStatus(status).label.toLowerCase()}). The owner can see this under Settings → Plan & billing.`);
     } catch (error) { toast('Could not update pricing', errMessage(error), 'error'); }
     finally { setSaving(false); }
   };
 
   return (
     <Modal
-      open onClose={onClose} title={`Manage subscription · ${subscription.restaurantName}`} size="lg"
+      open onClose={onClose} title={`Pricing · ${restaurantName}`} size="lg"
       footer={<div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={saving} icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => void save()}>Save changes</Button></div>}
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-ink-50 p-3 text-xs dark:bg-ink-950">
-          <span className="text-ink-500">/{subscription.restaurantSlug} · started {dateTime(subscription.createdAt)}</span>
-          <Badge tone={subStatus(subscription.status).tone}>{subStatus(subscription.status).label}</Badge>
+          <span className="text-ink-500">/{restaurantSlug}{initial?.createdAt ? ` · started ${dateTime(initial.createdAt)}` : ' · no plan assigned yet — saving creates the first subscription'}</span>
+          {initial && <Badge tone={subStatus(initial.status).tone}>{subStatus(initial.status).label}</Badge>}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Plan" hint={selectedPlan ? `${money(selectedPlan.priceMonthly)}/month · ${selectedPlan.priceYearly > 0 ? `${money(selectedPlan.priceYearly)}/year` : 'monthly only'}` : undefined}>
