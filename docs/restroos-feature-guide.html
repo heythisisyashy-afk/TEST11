@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RestroOS — Complete Feature Guide</title>
+<style>
+  @page { size: A4; margin: 13mm 12mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Segoe UI", Arial, Helvetica, sans-serif; color: #1e293b; margin: 0; font-size: 10.5pt; line-height: 1.45; }
+  h1, h2, h3 { color: #0f172a; margin: 0; }
+  p { margin: 0 0 8px; }
+  ul { margin: 0 0 4px; padding-left: 16px; }
+  li { margin-bottom: 3px; }
+  .cover { background: #0f172a; color: #fff; border-radius: 10px; padding: 44px 40px 38px; page-break-after: always; }
+  .cover .logo { display: inline-block; background: #f97316; color: #fff; font-weight: 800; font-size: 26pt; padding: 4px 14px; border-radius: 12px; }
+  .cover h1 { color: #fff; font-size: 34pt; line-height: 1.12; margin-top: 26px; }
+  .cover .sub { color: #cbd5e1; font-size: 14pt; margin-top: 10px; }
+  .cover .meta { margin-top: 30px; color: #94a3b8; font-size: 10.5pt; }
+  .cover .pill { display: inline-block; border: 1px solid #334155; border-radius: 999px; padding: 4px 12px; margin: 14px 6px 0 0; font-size: 9.5pt; color: #e2e8f0; }
+  h2 { font-size: 16pt; border-bottom: 3px solid #f97316; padding-bottom: 5px; margin: 20px 0 10px; page-break-after: avoid; }
+  h3 { font-size: 12pt; margin: 14px 0 6px; page-break-after: avoid; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+  .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; page-break-inside: avoid; }
+  .card .t { font-weight: 800; color: #0f172a; margin-bottom: 4px; }
+  .card p { font-size: 9.5pt; color: #475569; margin: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 9.5pt; }
+  th { background: #0f172a; color: #fff; text-align: left; padding: 6px 8px; }
+  td { border-bottom: 1px solid #e2e8f0; padding: 5px 8px; vertical-align: top; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .note { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 9px 12px; font-size: 9.5pt; margin: 10px 0; }
+  .foot { margin-top: 18px; color: #94a3b8; font-size: 8.5pt; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+  .pagebreak { page-break-before: always; }
+  .num { display: inline-block; background: #f97316; color: #fff; font-weight: 800; border-radius: 50%; width: 20px; height: 20px; text-align: center; line-height: 20px; font-size: 9.5pt; margin-right: 6px; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <span class="logo">R</span>
+  <h1>RestroOS<br>Complete Feature Guide</h1>
+  <div class="sub">The all-in-one restaurant management ecosystem — QR ordering, POS &amp; billing, kitchen display, captain app, kiosk, inventory, CRM, reservations, delivery, owner analytics and multi-outlet control. One web app, works on every phone, tablet and computer.</div>
+  <div>
+    <span class="pill">No app-store install needed for guests</span>
+    <span class="pill">Live order tracking</span>
+    <span class="pill">Multi-outlet ready</span>
+    <span class="pill">Real-time kitchen &amp; floor</span>
+  </div>
+  <div class="meta">
+    Live app: https://restro-os.pages.dev<br>
+    Edition: December 2026 · Version 1.0<br>
+    This guide describes the features available in the live product. Some integrations (online payments, WhatsApp/SMS/email sending, AI) are switched on per restaurant by the RestroOS team once credentials are configured.
+  </div>
+</div>
+
+<h2>Highlights at a glance</h2>
+<div class="grid">
+  <div class="card"><div class="t">📱 QR ordering for guests</div><p>Guests scan the table QR with their phone camera — menu opens instantly, no login, no app download. Orders flow straight to the kitchen and counter.</p></div>
+  <div class="card"><div class="t">🧾 POS &amp; billing</div><p>Fast counter billing with variants, modifiers, discounts, split bills, GST-ready invoices, and payments by cash, UPI, card or online (Razorpay checkout when enabled).</p></div>
+  <div class="card"><div class="t">👨‍🍳 Live kitchen display (KDS)</div><p>Every order appears on station-wise kitchen screens in real time with prep status, timers and bump/ready flow — plus kitchen analytics.</p></div>
+  <div class="card"><div class="t">🪑 Captain &amp; floor app</div><p>Live floor plan: seat guests, take orders at the table, transfer/merge tables, service calls and bill requests in real time.</p></div>
+  <div class="card"><div class="t">📊 Owner dashboard</div><p>Sales trend, payment mix, top dishes, outlet comparison and full reports — so you always know how every outlet is doing.</p></div>
+  <div class="card"><div class="t">🏪 Multi-outlet, one login</div><p>Run every branch from one account — each outlet has its own menu, tables, staff, taxes and stock, switched instantly from the top bar.</p></div>
+</div>
+
+<h2>For your guests</h2>
+<ul>
+  <li><strong>Scan &amp; order:</strong> table QR opens your outlet’s live menu with photos, prices, veg/non-veg and dietary tags, variants and add-ons.</li>
+  <li><strong>Simple cart &amp; checkout:</strong> add items, special instructions, and place the order in seconds — no account or password needed.</li>
+  <li><strong>Live tracking:</strong> guests follow their order from kitchen to table on a tracking page, and can open their invoice from a private link.</li>
+  <li><strong>Kiosk mode:</strong> a self-ordering kiosk screen for counters and food courts, with the same live menu.</li>
+  <li><strong>Delivery tracking:</strong> delivery orders get a live tracking page for the customer.</li>
+</ul>
+
+<h2>Front of house — POS, captains &amp; floor</h2>
+<h3>POS &amp; billing</h3>
+<ul>
+  <li>Create dine-in, takeaway and delivery orders with item variants, modifier groups and per-line instructions.</li>
+  <li>Server-calculated totals every time — taxes, discounts, service charge and rounding are recomputed on the server, so bills are always correct.</li>
+  <li><strong>Payments:</strong> cash, UPI, card and online; part-payments, split bills (equal or custom shares), store credit for regulars, and refund requests with approvals.</li>
+  <li><strong>Razorpay online checkout</strong> (when enabled by your plan): secure UPI/card/netbanking payment at the counter, recorded only after Razorpay verifies it — no fake “paid” entries.</li>
+  <li>GST-ready invoices from any order — view, download the PDF, or share on WhatsApp; guests can open invoices from a secure link.</li>
+</ul>
+<h3>Captain app &amp; guest requests</h3>
+<ul>
+  <li>Live floor plan with table states; seat guests, place and edit orders at the table, transfer or merge tables, split bills.</li>
+  <li>Guest calls (waiter, bill, assistance) from QR menus arrive in real time — nothing gets missed.</li>
+  <li>Team sales view: orders taken and amount collected per team member, per shift.</li>
+</ul>
+<h3>Reservations &amp; tables</h3>
+<ul>
+  <li><strong>Tables &amp; QR codes:</strong> manage tables/seats per outlet, open any table to see its live order, and generate/download its QR menu card or direct link.</li>
+  <li><strong>Reservations:</strong> table bookings with a walk-in waitlist.</li>
+</ul>
+
+<div class="pagebreak"></div>
+<h2>Kitchen</h2>
+<ul>
+  <li><strong>Kitchen Display System:</strong> station-wise queues (each menu item routes to its station), item-level status flow, timers and “ready” bumping — updates live everywhere without refreshing.</li>
+  <li><strong>Kitchen analytics:</strong> average prep time per dish, station throughput and speed, and peak-hour heatmap to plan staffing and prep.</li>
+</ul>
+
+<h2>Back office</h2>
+<h3>Menu manager</h3>
+<ul>
+  <li>Categories, dishes, photos, prices, variants (sizes/portions), modifier/add-on groups, diet tags, offers, availability toggles and kitchen-station routing — per outlet.</li>
+</ul>
+<h3>Outlets (branches)</h3>
+<ul>
+  <li>Every location with its own taxes, service charge, contact details, menu, tables, staff and stock. Owners compare outlet performance side by side on the dashboard.</li>
+</ul>
+<h3>Staff &amp; shifts</h3>
+<ul>
+  <li>Add captains, chefs, cashiers and managers in seconds; each person gets only the permissions their role needs (see Roles table). Track what each team member sold.</li>
+</ul>
+<h3>Inventory</h3>
+<ul>
+  <li>Stock levels, recipes (BOM) with automatic consumption on orders, purchasing and wastage tracking — know your food cost and what’s running low.</li>
+</ul>
+<h3>Customers &amp; CRM</h3>
+<ul>
+  <li>Guest profiles built automatically from orders: order history, loyalty/store credit, feedback and ratings, segments and campaigns.</li>
+</ul>
+<h3>Delivery</h3>
+<ul>
+  <li>Delivery orders, rider assignment and live customer tracking pages.</li>
+</ul>
+<h3>Reports &amp; owner analytics</h3>
+<ul>
+  <li>Dashboard: 14-day sales trend, today’s payment mix, recent orders across channels, top dishes (30 days), outlet performance today.</li>
+  <li>Reports: revenue by category, daily net sales, payment-method mix, staff and item reports — with exports.</li>
+  <li><strong>AI &amp; growth intelligence</strong> (when enabled): assistant, demand forecasts, menu engineering and smart upsell suggestions, plus an anti-fake-order geo shield that verifies QR/kiosk sessions by location.</li>
+</ul>
+
+<h2>Settings &amp; integrations</h2>
+<ul>
+  <li><strong>Restaurant profile:</strong> name, legal name, GSTIN, logo, contact and address — shown on QR menus, kiosk, invoices and receipts.</li>
+  <li><strong>Tax rules:</strong> GST slabs and service charge applied automatically to every new order.</li>
+  <li><strong>Integrations:</strong> WhatsApp Business, payment gateway, email and SMS providers can be connected per restaurant; Razorpay checkout runs on server keys managed by the RestroOS team.</li>
+  <li><strong>Geo-fence &amp; anti-fake shield:</strong> optional location checks for QR and kiosk orders per outlet.</li>
+  <li><strong>Plan &amp; billing:</strong> owners see their RestroOS plan, exact price (monthly/yearly), status, trial/period dates and the complete pricing history — set by the RestroOS team per restaurant.</li>
+</ul>
+
+<div class="pagebreak"></div>
+<h2>Roles &amp; permissions</h2>
+<table>
+  <tr><th style="width:18%">Role</th><th>What they can do</th></tr>
+  <tr><td><strong>Owner</strong></td><td>Everything for the restaurant: all outlets, menu, staff, settings, integrations, reports, billing — full control, data strictly limited to their own restaurants.</td></tr>
+  <tr><td><strong>Manager</strong></td><td>Day-to-day operations: outlets, menu, tables, orders, POS, payments &amp; refunds, inventory, CRM, settings and plan viewing.</td></tr>
+  <tr><td><strong>Cashier</strong></td><td>POS billing and payments, order creation/viewing, table management.</td></tr>
+  <tr><td><strong>Captain / Waiter</strong></td><td>Floor plan, taking and viewing orders, guest requests.</td></tr>
+  <tr><td><strong>Chef</strong></td><td>Kitchen display and kitchen status updates.</td></tr>
+  <tr><td><strong>Inventory</strong></td><td>Stock, recipes, purchasing and wastage, plus reports.</td></tr>
+  <tr><td><strong>Guest (QR)</strong></td><td>Browse menu and place/track an order from a table QR — no account needed.</td></tr>
+  <tr><td><strong>Platform Admin</strong></td><td>RestroOS team only: manage all restaurants, plans, per-restaurant pricing, users, support tickets, announcements and analytics (next section).</td></tr>
+</table>
+
+<h2>Platform administration (RestroOS team)</h2>
+<ul>
+  <li><strong>Overview:</strong> signups, restaurants, users, orders/GMV, revenue by plan, MRR/ARR/ARPA, growth chart and support load.</li>
+  <li><strong>Restaurants:</strong> every tenant with owner, counts and GMV; approve or suspend accounts (teams are notified in-app instantly).</li>
+  <li><strong>Plans &amp; subscriptions:</strong> plan catalogue with monthly/yearly pricing; per-restaurant subscriptions with trial/period dates.</li>
+  <li><strong>Per-restaurant pricing:</strong> set each restaurant’s exact price and cycle (or use catalogue pricing), effective immediately — recorded in a permanent pricing history the owner can also see.</li>
+  <li><strong>Users, support tickets, announcements</strong> (targeted in-app broadcasts) and a <strong>full audit activity trail</strong> of platform actions.</li>
+</ul>
+
+<h2>Getting started (typical go-live)</h2>
+<p><span class="num">1</span><strong>Create your account</strong> at the Register page with email + password, or “Sign up with Google” — you become owner of a brand-new workspace with a first outlet and default menu categories created automatically.</p>
+<p><span class="num">2</span><strong>RestroOS assigns your plan:</strong> the platform team sets your plan and price (visible anytime under Settings → Plan &amp; billing) and approves the restaurant.</p>
+<p><span class="num">3</span><strong>Build your menu</strong> under Menu manager (items, variants, photos, taxes) and set your outlet details and GST tax rules in Settings.</p>
+<p><span class="num">4</span><strong>Add tables &amp; print QR cards</strong> from Tables &amp; QR codes — guests scan and order from their own phones.</p>
+<p><span class="num">5</span><strong>Invite your team</strong> under Staff &amp; shifts with the right roles (captain, chef, cashier, manager).</p>
+<p><span class="num">6</span><strong>Turn on payments:</strong> cash/UPI/manual recording works immediately; ask the RestroOS team to enable Razorpay online checkout and WhatsApp/email/SMS sending for your restaurant.</p>
+<p><span class="num">7</span><strong>Install the app</strong> on staff phones/tablets from the browser (Add to Home Screen / Install) — POS, captain and kitchen screens work like native apps and stay signed in.</p>
+
+<h2>Security &amp; reliability</h2>
+<ul>
+  <li><strong>Strict data isolation:</strong> every restaurant’s data is separated and scoped on the server by tenant and outlet — staff can never see another restaurant’s data, and guests only ever reach their own table’s session.</li>
+  <li><strong>Accounts:</strong> passwords hashed, sessions with rotating refresh tokens, optional “Sign in with Google” (Google-verified), and role permissions enforced on every action.</li>
+  <li><strong>Money integrity:</strong> amounts stored in smallest currency units and totals/taxes always recalculated server-side; payments and refunds are audit-logged.</li>
+  <li><strong>Real-time:</strong> orders, payments, kitchen and floor updates sync instantly over secure WebSockets — no manual refresh during service.</li>
+  <li><strong>Always up to date:</strong> the hosted app improvements deploy centrally; staff devices pick up the new version automatically.</li>
+</ul>
+
+<div class="note"><strong>Good to know:</strong> online payment capture (Razorpay), WhatsApp/SMS/email sending and AI features depend on the integrations enabled for your restaurant. Cash, manual UPI recording, QR ordering, POS, kitchen and reporting work out of the box. Your RestroOS plan price is set per restaurant by the RestroOS team and is always visible under <strong>Settings → Plan &amp; billing</strong>, including the complete change history.</div>
+
+<h2>Frequently asked questions</h2>
+<p><strong>Do guests need to download an app?</strong><br>No. Scanning the table QR opens the menu in the phone browser — ordering and tracking work without any install or login.</p>
+<p><strong>Can staff use their own phones?</strong><br>Yes. RestroOS is a web app (PWA): captains, cashiers and kitchen screens run in any modern browser and can be installed to the home screen.</p>
+<p><strong>Can I run multiple outlets?</strong><br>Yes — one owner account manages all outlets, each with its own menu, tables, staff, taxes and stock, and the dashboard compares them side by side.</p>
+<p><strong>How do payments work?</strong><br>Record cash/UPI/card manually at the POS, or enable Razorpay secure checkout for true online payments — verified server-side before an order is marked paid. Split bills and part-payments are supported either way.</p>
+<p><strong>How do I sign in?</strong><br>With email/phone + password, or with Google (if enabled for the deployment). Owners can also create a workspace directly via “Sign up with Google”.</p>
+<p><strong>What does RestroOS cost?</strong><br>Pricing is set per restaurant by the RestroOS team and shown transparently to the owner under Settings → Plan &amp; billing, with a full history of every change.</p>
+
+<div class="foot">RestroOS — Complete Restaurant Management Ecosystem · Live app: https://restro-os.pages.dev · Feature guide, December 2026. Features marked as configurable depend on the integrations and plan enabled for your restaurant by the RestroOS team.</div>
+
+</body>
+</html>
