@@ -33,7 +33,8 @@ platformRouter.get('/restaurants', asyncHandler(async (req, res) => {
                  AND o.created_at >= now() - interval '30 days') AS gmv_30d,
               (SELECT COUNT(*)::int FROM customers c WHERE c.restaurant_id = r.id) AS customer_count,
               (SELECT row_to_json(sub) FROM (
-                 SELECT p.id, p.code, p.name, s.status, s.current_period_start, s.current_period_end, s.trial_ends_at
+                 SELECT p.id, p.code, p.name, p.price_monthly, p.price_yearly, s.status, s.amount_minor, s.billing_cycle, s.currency,
+                        s.current_period_start, s.current_period_end, s.trial_ends_at
                    FROM subscriptions s JOIN plans p ON p.id = s.plan_id
                   WHERE s.restaurant_id = r.id ORDER BY s.created_at DESC LIMIT 1
                ) sub) AS subscription,
@@ -65,6 +66,9 @@ platformRouter.get('/restaurants', asyncHandler(async (req, res) => {
       ownerName: r.owner_name ?? null, ownerEmail: r.owner_email ?? null,
       subscription: r.subscription ? {
         id: r.subscription.id, planCode: r.subscription.code, planName: r.subscription.name, status: r.subscription.status,
+        amountMinor: r.subscription.amount_minor === null || r.subscription.amount_minor === undefined ? null : Number(r.subscription.amount_minor),
+        billingCycle: r.subscription.billing_cycle ?? 'monthly', currency: r.subscription.currency ?? 'INR',
+        effectiveAmountMinor: pricingEffectiveAmount(r.subscription.amount_minor, r.subscription.billing_cycle, r.subscription.price_monthly, r.subscription.price_yearly),
         currentPeriodStart: r.subscription.current_period_start, currentPeriodEnd: r.subscription.current_period_end,
         trialEndsAt: r.subscription.trial_ends_at,
       } : null,
@@ -114,6 +118,44 @@ platformRouter.patch('/restaurants/:id/status', asyncHandler(async (req, res) =>
   ok(res, { id, name: before.name, previousStatus: before.status, status: input.status, notificationsSent: notifications });
 }));
 
+/* --------------------------- per-restaurant pricing -------------------------- */
+
+/** Effective charge for a subscription: custom per-restaurant amount if set, else catalogue price. */
+export function pricingEffectiveAmount(amountMinor: unknown, billingCycle: unknown, priceMonthly: unknown, priceYearly: unknown): number {
+  if (amountMinor !== null && amountMinor !== undefined) return Number(amountMinor);
+  return billingCycle === 'yearly' ? Number(priceYearly ?? 0) : Number(priceMonthly ?? 0);
+}
+
+function mapPricingSubscription(s: any) {
+  return {
+    id: s.id, restaurantId: s.restaurant_id, planId: s.plan_id, planCode: s.plan_code, planName: s.plan_name,
+    status: s.status,
+    amountMinor: s.amount_minor === null || s.amount_minor === undefined ? null : Number(s.amount_minor),
+    billingCycle: s.billing_cycle ?? 'monthly', currency: s.currency ?? 'INR',
+    effectiveAmountMinor: pricingEffectiveAmount(s.amount_minor, s.billing_cycle, s.price_monthly, s.price_yearly),
+    priceMonthly: Number(s.price_monthly ?? 0), priceYearly: Number(s.price_yearly ?? 0),
+    trialEndsAt: s.trial_ends_at, currentPeriodStart: s.current_period_start, currentPeriodEnd: s.current_period_end,
+    createdAt: s.created_at, updatedAt: s.updated_at ?? null,
+  };
+}
+
+function mapPricingEvent(e: any) {
+  return {
+    id: e.id, action: e.action,
+    oldPlanName: e.old_plan_name, newPlanName: e.new_plan_name,
+    oldAmountMinor: e.old_amount_minor === null || e.old_amount_minor === undefined ? null : Number(e.old_amount_minor),
+    newAmountMinor: e.new_amount_minor === null || e.new_amount_minor === undefined ? null : Number(e.new_amount_minor),
+    oldBillingCycle: e.old_billing_cycle, newBillingCycle: e.new_billing_cycle,
+    oldStatus: e.old_status, newStatus: e.new_status,
+    note: e.note, changedByEmail: e.changed_by_email, createdAt: e.created_at,
+  };
+}
+
+function planCodeFromName(name: string): string {
+  const code = name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+  return code || 'custom';
+}
+
 /* ----------------------------------- plans --------------------------------- */
 function mapPlan(p: any) {
   return {
@@ -128,7 +170,7 @@ function mapPlan(p: any) {
 platformRouter.get('/plans', asyncHandler(async (_req, res) => {
   const rows = await getDb().query(
     `SELECT p.*, COUNT(s.id) FILTER (WHERE s.status IN ('active', 'trialing'))::int AS active_subscriptions,
-            COALESCE(SUM(CASE WHEN s.status = 'active' THEN p.price_monthly ELSE 0 END), 0)::int AS mrr
+            COALESCE(SUM(CASE WHEN s.status = 'active' THEN COALESCE(CASE WHEN s.billing_cycle = 'yearly' THEN s.amount_minor / 12 ELSE s.amount_minor END, p.price_monthly) ELSE 0 END), 0)::int AS mrr
        FROM plans p LEFT JOIN subscriptions s ON s.plan_id = p.id
       GROUP BY p.id ORDER BY p.price_monthly ASC, p.name ASC`);
   ok(res, rows.rows.map(mapPlan));
@@ -192,6 +234,9 @@ platformRouter.get('/subscriptions', asyncHandler(async (req, res) => {
       id: s.id, restaurantId: s.restaurant_id, restaurantName: s.restaurant_name, restaurantSlug: s.restaurant_slug, restaurantStatus: s.restaurant_status,
       planId: s.plan_id, planCode: s.plan_code, planName: s.plan_name,
       priceMonthly: Number(s.price_monthly ?? 0), priceYearly: Number(s.price_yearly ?? 0), status: s.status,
+      amountMinor: s.amount_minor === null || s.amount_minor === undefined ? null : Number(s.amount_minor),
+      billingCycle: s.billing_cycle ?? 'monthly', currency: s.currency ?? 'INR',
+      effectiveAmountMinor: pricingEffectiveAmount(s.amount_minor, s.billing_cycle, s.price_monthly, s.price_yearly),
       trialEndsAt: s.trial_ends_at, currentPeriodStart: s.current_period_start, currentPeriodEnd: s.current_period_end, createdAt: s.created_at,
     })),
   });
@@ -220,6 +265,143 @@ platformRouter.patch('/subscriptions/:id', asyncHandler(async (req, res) => {
       input.trialEndsAt === undefined ? before.trial_ends_at : input.trialEndsAt, id]);
   await audit({ actorId: req.ctx.user?.id, actorType: 'platform', action: 'platform.subscription.updated', entity: 'subscription', entityId: id, before: { status: before.status, planId: before.plan_id }, after: input, req });
   ok(res, updated.rows[0]);
+}));
+
+/* ------------------------- per-restaurant pricing ---------------------------- */
+
+platformRouter.get('/restaurants/:id/pricing', asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'restaurant id');
+  const db = getDb();
+  const restaurant = await db.query<{ id: string; name: string; slug: string; status: string }>(
+    'SELECT id, name, slug, status FROM restaurants WHERE id = $1', [id],
+  );
+  if (!restaurant.rows[0]) throw errors.notFound('Restaurant not found');
+  const [sub, events] = await Promise.all([
+    db.query(
+      `SELECT s.*, p.code AS plan_code, p.name AS plan_name, p.price_monthly, p.price_yearly
+         FROM subscriptions s JOIN plans p ON p.id = s.plan_id
+        WHERE s.restaurant_id = $1 ORDER BY s.created_at DESC LIMIT 1`, [id],
+    ),
+    db.query('SELECT * FROM subscription_events WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT 100', [id]),
+  ]);
+  ok(res, {
+    restaurant: restaurant.rows[0],
+    subscription: sub.rows[0] ? mapPricingSubscription(sub.rows[0]) : null,
+    history: events.rows.map((e: any) => mapPricingEvent(e)),
+  });
+}));
+
+const pricingSchema = z.object({
+  planId: z.string().uuid().optional(),
+  planName: z.string().trim().min(1).max(80).optional(),
+  amountMinor: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  billingCycle: z.enum(['monthly', 'yearly']).default('monthly'),
+  currency: z.string().trim().length(3).transform((v) => v.toUpperCase()).default('INR'),
+  status: z.enum(['trialing', 'active', 'past_due', 'cancelled', 'expired']).default('active'),
+  trialEndsAt: z.string().datetime().nullable().optional(),
+  currentPeriodEnd: z.string().datetime().nullable().optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+platformRouter.put('/restaurants/:id/pricing', asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'restaurant id');
+  const input = pricingSchema.parse(req.body);
+  if (!input.planId && !input.planName) throw errors.badRequest('Select a plan or enter a plan name');
+  const db = getDb();
+  const restaurant = await db.query<{ id: string; name: string }>('SELECT id, name FROM restaurants WHERE id = $1', [id]);
+  if (!restaurant.rows[0]) throw errors.notFound('Restaurant not found');
+
+  let plan: any;
+  if (input.planId) {
+    const rows = await db.query('SELECT * FROM plans WHERE id = $1', [input.planId]);
+    plan = rows.rows[0] as any;
+    if (!plan) throw errors.badRequest('Plan not found');
+  } else {
+    const code = planCodeFromName(input.planName!);
+    const existing = await db.query('SELECT * FROM plans WHERE code = $1', [code]);
+    if (existing.rows[0]) {
+      plan = existing.rows[0] as any;
+    } else {
+      const amount = input.amountMinor ?? 0;
+      const priceMonthly = input.amountMinor == null ? 0 : input.billingCycle === 'monthly' ? amount : Math.round(amount / 12);
+      const priceYearly = input.amountMinor == null ? 0 : input.billingCycle === 'yearly' ? amount : Math.min(amount * 12, 1_000_000_000);
+      const inserted = await db.query(
+        `INSERT INTO plans (code, name, price_monthly, price_yearly, is_active) VALUES ($1,$2,$3,$4,true) RETURNING *`,
+        [code, input.planName!, priceMonthly, priceYearly],
+      );
+      plan = inserted.rows[0] as any;
+    }
+  }
+
+  const latest = await db.query(
+    `SELECT s.*, p.code AS plan_code, p.name AS plan_name, p.price_monthly, p.price_yearly
+       FROM subscriptions s JOIN plans p ON p.id = s.plan_id
+      WHERE s.restaurant_id = $1 ORDER BY s.created_at DESC LIMIT 1`, [id],
+  );
+  const before = latest.rows[0] as any;
+  const oldEffective = before
+    ? pricingEffectiveAmount(before.amount_minor, before.billing_cycle, before.price_monthly, before.price_yearly)
+    : null;
+  const newEffective = input.amountMinor ?? (input.billingCycle === 'yearly' ? Number(plan.price_yearly ?? 0) : Number(plan.price_monthly ?? 0));
+  const actorId = req.ctx.user?.id ?? null;
+  const actorEmail = (req.ctx.user as { email?: string } | undefined)?.email ?? null;
+
+  const saved = before
+    ? await db.query(
+        `UPDATE subscriptions SET plan_id = $1, status = $2, amount_minor = $3, billing_cycle = $4, currency = $5,
+                trial_ends_at = $6, current_period_start = COALESCE(current_period_start, now()), current_period_end = $7,
+                updated_by = $8, updated_at = now()
+          WHERE id = $9 RETURNING *`,
+        [plan.id, input.status, input.amountMinor ?? null, input.billingCycle, input.currency,
+          input.trialEndsAt === undefined ? before.trial_ends_at : input.trialEndsAt,
+          input.currentPeriodEnd === undefined ? before.current_period_end : input.currentPeriodEnd,
+          actorId, before.id],
+      )
+    : await db.query(
+        `INSERT INTO subscriptions (restaurant_id, plan_id, status, amount_minor, billing_cycle, currency, trial_ends_at, current_period_start, current_period_end, updated_by, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9,now()) RETURNING *`,
+        [id, plan.id, input.status, input.amountMinor ?? null, input.billingCycle, input.currency,
+          input.trialEndsAt ?? null, input.currentPeriodEnd ?? null, actorId],
+      );
+  const subscriptionRow = saved.rows[0] as any;
+
+  const event = await db.query(
+    `INSERT INTO subscription_events
+       (restaurant_id, subscription_id, action, old_plan_name, new_plan_name, old_amount_minor, new_amount_minor,
+        old_billing_cycle, new_billing_cycle, old_status, new_status, note, changed_by, changed_by_email)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+    [
+      id, subscriptionRow.id, before ? 'pricing_updated' : 'subscription_created',
+      before?.plan_name ?? null, plan.name,
+      oldEffective, newEffective,
+      before?.billing_cycle ?? null, input.billingCycle,
+      before?.status ?? null, input.status,
+      input.note ?? null, actorId, actorEmail,
+    ],
+  );
+
+  const mapped = mapPricingSubscription({ ...subscriptionRow, plan_code: plan.code, plan_name: plan.name, price_monthly: plan.price_monthly, price_yearly: plan.price_yearly });
+
+  const owners = await db.query<{ user_id: string }>(
+    `SELECT DISTINCT ur.user_id FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
+      WHERE ur.restaurant_id = $1 AND ro.code = 'owner'`, [id],
+  );
+  for (const owner of owners.rows) {
+    await notify({
+      restaurantId: id, userId: owner.user_id, template: 'billing.pricing_updated',
+      title: 'Your RestroOS plan was updated',
+      body: `${restaurant.rows[0]!.name} is now on the ${plan.name} plan at Rs ${(newEffective / 100).toFixed(2)}/${input.billingCycle === 'yearly' ? 'year' : 'month'} (${input.status}).`,
+      data: { restaurantId: id, planName: plan.name, amountMinor: newEffective, billingCycle: input.billingCycle, status: input.status },
+      channels: ['in_app'],
+    });
+  }
+  realtime.publish(`tenant:${id}`, 'billing.updated', { restaurantId: id, subscription: mapped });
+  await audit({
+    actorId, actorType: 'platform', action: 'platform.pricing.updated', entity: 'subscription', entityId: subscriptionRow.id,
+    before: before ? { planName: before.plan_name, amountMinor: oldEffective, billingCycle: before.billing_cycle, status: before.status } : null,
+    after: { planName: plan.name, amountMinor: newEffective, billingCycle: input.billingCycle, status: input.status, note: input.note ?? null }, req,
+  });
+  ok(res, { subscription: mapped, historyEntry: mapPricingEvent(event.rows[0]) });
 }));
 
 /* ----------------------------------- users --------------------------------- */
@@ -293,7 +475,7 @@ platformRouter.get('/analytics', asyncHandler(async (_req, res) => {
     db.query(`SELECT p.id, p.code, p.name, p.price_monthly, p.price_yearly, p.is_active,
                      COUNT(s.id) FILTER (WHERE s.status IN ('active', 'trialing'))::int AS subscriptions,
                      COUNT(s.id) FILTER (WHERE s.status = 'active')::int AS active_subscriptions,
-                     COALESCE(SUM(CASE WHEN s.status = 'active' THEN p.price_monthly ELSE 0 END), 0)::int AS mrr
+                     COALESCE(SUM(CASE WHEN s.status = 'active' THEN COALESCE(CASE WHEN s.billing_cycle = 'yearly' THEN s.amount_minor / 12 ELSE s.amount_minor END, p.price_monthly) ELSE 0 END), 0)::int AS mrr
                 FROM plans p LEFT JOIN subscriptions s ON s.plan_id = p.id
                GROUP BY p.id ORDER BY mrr DESC, p.price_monthly DESC`),
     db.query(`SELECT r.id, r.name, r.slug, r.status, r.created_at,

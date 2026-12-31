@@ -100,6 +100,54 @@ restaurantRouter.get('/profile', asyncHandler(async (req, res) => {
   });
 }));
 
+/* ------------------------------ Plan & billing ------------------------------- */
+// The restaurant owner's own subscription/pricing record (set by the platform admin).
+// Visible to owners (role check, so pre-existing owners without the permission row still work),
+// managers with billing.view, and platform admins acting in a tenant context.
+restaurantRouter.get('/billing/subscription', asyncHandler(async (req, res) => {
+  const user = req.ctx.user;
+  const allowed = Boolean(
+    user?.isPlatform
+    || req.ctx.roles.includes(ROLES.OWNER)
+    || user?.permissions.includes(PERMISSIONS.BILLING_VIEW),
+  );
+  if (!allowed) throw errors.forbidden('Plan & billing is available to the restaurant owner');
+  const restaurantId = requireRestaurant(req);
+  const db = getDb();
+  const [sub, events] = await Promise.all([
+    db.query(
+      `SELECT s.*, p.code AS plan_code, p.name AS plan_name, p.price_monthly, p.price_yearly
+         FROM subscriptions s JOIN plans p ON p.id = s.plan_id
+        WHERE s.restaurant_id = $1 ORDER BY s.created_at DESC LIMIT 1`, [restaurantId],
+    ),
+    db.query('SELECT * FROM subscription_events WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT 50', [restaurantId]),
+  ]);
+  const s = sub.rows[0] as any;
+  const effective = s
+    ? (s.amount_minor !== null && s.amount_minor !== undefined ? Number(s.amount_minor) : s.billing_cycle === 'yearly' ? Number(s.price_yearly ?? 0) : Number(s.price_monthly ?? 0))
+    : null;
+  ok(res, {
+    subscription: s ? {
+      id: s.id, planId: s.plan_id, planCode: s.plan_code, planName: s.plan_name, status: s.status,
+      amountMinor: s.amount_minor === null || s.amount_minor === undefined ? null : Number(s.amount_minor),
+      billingCycle: s.billing_cycle ?? 'monthly', currency: s.currency ?? 'INR',
+      effectiveAmountMinor: effective,
+      priceMonthly: Number(s.price_monthly ?? 0), priceYearly: Number(s.price_yearly ?? 0),
+      trialEndsAt: s.trial_ends_at, currentPeriodStart: s.current_period_start, currentPeriodEnd: s.current_period_end,
+      createdAt: s.created_at, updatedAt: s.updated_at ?? null,
+    } : null,
+    history: events.rows.map((e: any) => ({
+      id: e.id, action: e.action,
+      oldPlanName: e.old_plan_name, newPlanName: e.new_plan_name,
+      oldAmountMinor: e.old_amount_minor === null || e.old_amount_minor === undefined ? null : Number(e.old_amount_minor),
+      newAmountMinor: e.new_amount_minor === null || e.new_amount_minor === undefined ? null : Number(e.new_amount_minor),
+      oldBillingCycle: e.old_billing_cycle, newBillingCycle: e.new_billing_cycle,
+      oldStatus: e.old_status, newStatus: e.new_status,
+      note: e.note, createdAt: e.created_at,
+    })),
+  });
+}));
+
 restaurantRouter.patch('/profile', requirePerm(PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.RESTAURANT_MANAGE), asyncHandler(async (req, res) => {
   const restaurantId = requireRestaurant(req);
   const body = z.object({

@@ -50,7 +50,22 @@ interface Plan {
 interface SubscriptionRow {
   id: string; restaurantId: string; restaurantName: string; restaurantSlug: string; restaurantStatus: string;
   planId: string; planCode: string; planName: string; priceMonthly: number; priceYearly: number; status: string;
+  amountMinor: number | null; billingCycle: string; currency: string; effectiveAmountMinor: number;
   trialEndsAt: string | null; currentPeriodStart: string | null; currentPeriodEnd: string | null; createdAt: string;
+}
+
+interface PricingHistoryEntry {
+  id: string; action: string;
+  oldPlanName: string | null; newPlanName: string | null;
+  oldAmountMinor: number | null; newAmountMinor: number | null;
+  oldBillingCycle: string | null; newBillingCycle: string | null;
+  oldStatus: string | null; newStatus: string | null;
+  note: string | null; changedByEmail: string | null; createdAt: string;
+}
+interface PricingResponse {
+  restaurant: { id: string; name: string; slug: string; status: string };
+  subscription: SubscriptionRow | null;
+  history: PricingHistoryEntry[];
 }
 interface SubscriptionsResponse { page: number; limit: number; total: number; subscriptions: SubscriptionRow[] }
 
@@ -808,7 +823,7 @@ function SubscriptionsTab() {
                     <p className="text-[11px] text-ink-400">/{s.restaurantSlug} · <span className="capitalize">{s.restaurantStatus}</span></p>
                   </td>
                   <td className="px-3 py-3"><p className="text-sm font-semibold">{s.planName}</p><p className="font-mono text-[11px] text-ink-400">{s.planCode}</p></td>
-                  <td className="tabular px-3 py-3 text-sm font-bold">{money(s.priceMonthly)}<span className="text-[10px] font-medium text-ink-400">/mo</span></td>
+                  <td className="tabular px-3 py-3 text-sm font-bold">{money(s.effectiveAmountMinor)}<span className="text-[10px] font-medium text-ink-400">/{s.billingCycle === 'yearly' ? 'yr' : 'mo'}</span>{s.amountMinor !== null && <span className="ml-1 rounded-full bg-ember-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ember-700 dark:bg-ember-900/40 dark:text-ember-300">custom</span>}</td>
                   <td className="px-3 py-3"><Badge tone={subStatus(s.status).tone}>{subStatus(s.status).label}</Badge></td>
                   <td className="px-3 py-3 text-xs text-ink-500">{s.trialEndsAt ? dateTime(s.trialEndsAt) : <span className="text-ink-400">—</span>}</td>
                   <td className="px-3 py-3 text-xs text-ink-500">{s.currentPeriodEnd ? dateTime(s.currentPeriodEnd) : <span className="text-ink-400">—</span>}</td>
@@ -847,17 +862,44 @@ function SubscriptionModal({ subscription, plans, onClose, onSaved }: { subscrip
   const [periodEnd, setPeriodEnd] = useState(toLocalInput(subscription.currentPeriodEnd));
   const [trialEnd, setTrialEnd] = useState(toLocalInput(subscription.trialEndsAt));
   const [saving, setSaving] = useState(false);
+  const [billingCycle, setBillingCycle] = useState(subscription.billingCycle === 'yearly' ? 'yearly' : 'monthly');
+  const [customPrice, setCustomPrice] = useState(subscription.amountMinor !== null ? String(subscription.amountMinor / 100) : '');
+  const [newPlanName, setNewPlanName] = useState('');
+  const [note, setNote] = useState('');
   const selectedPlan = plans.find((p) => p.id === planId);
+  const historyQuery = useQuery<PricingResponse>({
+    queryKey: ['platform-pricing', subscription.restaurantId],
+    queryFn: () => api(`/api/platform/restaurants/${subscription.restaurantId}/pricing`),
+  });
+  const history = historyQuery.data?.history ?? [];
 
   const save = async () => {
+    const trimmedCustom = customPrice.trim();
+    const amountMinor = trimmedCustom === '' ? null : toMinor(trimmedCustom);
+    if (amountMinor !== null && (!Number.isFinite(amountMinor) || amountMinor < 0)) {
+      toast('Invalid custom price', 'Enter the price in rupees, or leave it blank to use the plan catalogue price.', 'error');
+      return;
+    }
     setSaving(true);
     try {
-      await api(`/api/platform/subscriptions/${subscription.id}`, {
-        method: 'PATCH',
-        body: { status, planId, currentPeriodEnd: fromLocalInput(periodEnd), trialEndsAt: fromLocalInput(trialEnd) },
+      const result = await api<PricingResponse>(`/api/platform/restaurants/${subscription.restaurantId}/pricing`, {
+        method: 'PUT',
+        body: {
+          ...(newPlanName.trim() ? { planName: newPlanName.trim() } : { planId }),
+          amountMinor,
+          billingCycle,
+          currency: subscription.currency || 'INR',
+          status,
+          currentPeriodEnd: fromLocalInput(periodEnd),
+          trialEndsAt: fromLocalInput(trialEnd),
+          note: note.trim() || undefined,
+        },
       });
-      onSaved(`${subscription.restaurantName} is now on ${selectedPlan?.name ?? subscription.planName} (${subStatus(status).label.toLowerCase()}).`);
-    } catch (error) { toast('Could not update subscription', errMessage(error), 'error'); }
+      const savedSub = result.subscription;
+      const effective = savedSub ? money(savedSub.effectiveAmountMinor) : '';
+      const cycleLabel = billingCycle === 'yearly' ? 'year' : 'month';
+      onSaved(`${subscription.restaurantName} is now on ${newPlanName.trim() || selectedPlan?.name || subscription.planName} at ${effective}/${cycleLabel} (${subStatus(status).label.toLowerCase()}). The owner can see this under Settings → Plan & billing.`);
+    } catch (error) { toast('Could not update pricing', errMessage(error), 'error'); }
     finally { setSaving(false); }
   };
 
@@ -884,8 +926,43 @@ function SubscriptionModal({ subscription, plans, onClose, onSaved }: { subscrip
           </Field>
           <Field label="Trial ends" hint="Leave blank for no trial end date."><Input type="datetime-local" value={trialEnd} onChange={(e) => setTrialEnd(e.target.value)} /></Field>
           <Field label="Current period ends" hint="When the paid period renews or expires."><Input type="datetime-local" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} /></Field>
+          <Field label="Billing cycle"><Select value={billingCycle} onChange={(e) => setBillingCycle(e.target.value)}><option value="monthly">Monthly</option><option value="yearly">Yearly</option></Select></Field>
+          <Field label="Custom price for this restaurant (₹)" hint={`Leave blank to charge the catalogue price${selectedPlan ? ` (${money(selectedPlan.priceMonthly)}/month · ${money(selectedPlan.priceYearly)}/year)` : ''}.`}>
+            <Input value={customPrice} onChange={(e) => setCustomPrice(e.target.value)} inputMode="decimal" placeholder={selectedPlan ? String(selectedPlan.priceMonthly / 100) : 'e.g. 1999'} />
+          </Field>
+          <Field label="Or create a new plan by name (optional)" hint="Overrides the plan dropdown and creates the plan if it does not exist yet."><Input value={newPlanName} onChange={(e) => setNewPlanName(e.target.value)} placeholder="e.g. Growth Plus" /></Field>
+          <Field label="Note for the pricing record (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Launch offer locked till Dec" /></Field>
         </div>
-        <p className="rounded-2xl bg-ink-50 p-3 text-[11px] leading-relaxed text-ink-500 dark:bg-ink-950">Changes are audit-logged with before and after values. Moving a restaurant to a higher plan takes effect immediately and updates MRR right away.</p>
+
+        <div>
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-400"><ScrollText className="h-3.5 w-3.5" /> Pricing history</p>
+          {historyQuery.isPending ? (
+            <div className="space-y-2">{[0, 1].map((i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+          ) : history.length === 0 ? (
+            <p className="rounded-xl bg-ink-50 p-3 text-xs text-ink-500 dark:bg-ink-950">No recorded pricing changes yet. Saving above creates the first record.</p>
+          ) : (
+            <div className="space-y-2">
+              {history.map((entry) => (
+                <div key={entry.id} className="rounded-xl border border-ink-100 p-3 text-xs dark:border-ink-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-ink-700 dark:text-ink-200">
+                      {entry.oldPlanName ? `${entry.oldPlanName} → ` : ''}{entry.newPlanName ?? '—'}
+                      {entry.newAmountMinor !== null && <span className="tabular"> · {money(entry.newAmountMinor)}/{entry.newBillingCycle === 'yearly' ? 'year' : 'month'}</span>}
+                    </span>
+                    <span className="text-ink-400">{dateTime(entry.createdAt)}</span>
+                  </div>
+                  <p className="mt-1 text-ink-500">
+                    {entry.oldStatus && entry.oldStatus !== entry.newStatus ? `${subStatus(entry.oldStatus).label} → ${entry.newStatus ? subStatus(entry.newStatus).label : ''} · ` : ''}
+                    {entry.changedByEmail ? `by ${entry.changedByEmail}` : 'by RestroOS support'}
+                    {entry.note ? ` · “${entry.note}”` : ''}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <p className="rounded-2xl bg-ink-50 p-3 text-[11px] leading-relaxed text-ink-500 dark:bg-ink-950">Saving writes a permanent pricing record, updates MRR immediately, notifies the restaurant owner in-app, and shows the new price under their Settings → Plan &amp; billing.</p>
       </div>
     </Modal>
   );

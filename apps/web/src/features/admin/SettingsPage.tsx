@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Building2, Check, Crosshair, Globe2, IndianRupee, Landmark, Lock, Mail, MapPin, MessageCircle, Percent,
+  Building2, Check, CreditCard, Crosshair, Globe2, IndianRupee, Landmark, Lock, Mail, MapPin, MessageCircle, Percent,
   Plug, ReceiptText, RefreshCw, Save, Send, ShieldAlert, ShieldCheck, Smartphone, Store, Wallet,
 } from 'lucide-react';
 import { PageHeader } from '../../components/AppShell';
@@ -10,7 +10,7 @@ import {
 } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { cx, dateTime, relativeTime } from '../../lib/format';
+import { cx, dateTime, money, relativeTime } from '../../lib/format';
 
 /* ---------------------------------- types --------------------------------- */
 interface Profile {
@@ -91,12 +91,14 @@ export default function SettingsPage() {
   const canPerm = hasPerm('settings.manage');
   const canGeo = hasPerm('geo.manage');
   const canReport = hasPerm('report.view');
+  const canBilling = (me?.user.roles.includes('owner') ?? false) || hasPerm('billing.view');
   const tabs = useMemo(() => [
     { id: 'profile', label: 'Restaurant profile', icon: <Building2 className="h-4 w-4" /> },
     { id: 'taxes', label: 'Taxes', icon: <Percent className="h-4 w-4" /> },
     { id: 'integrations', label: 'Integrations', icon: <Plug className="h-4 w-4" /> },
+    ...(canBilling ? [{ id: 'billing', label: 'Plan & billing', icon: <CreditCard className="h-4 w-4" /> }] : []),
     ...(canGeo ? [{ id: 'geo', label: 'Geo-fence & shield', icon: <ShieldCheck className="h-4 w-4" /> }] : []),
-  ], [canGeo]);
+  ], [canGeo, canBilling]);
   const [tab, setTab] = useState('profile');
   const branchName = branches.find((b) => b.id === activeBranchId)?.name ?? 'this outlet';
 
@@ -113,11 +115,123 @@ export default function SettingsPage() {
       {tab === 'profile' && <ProfileTab canEdit={canPerm} />}
       {tab === 'taxes' && <TaxesTab canEdit={canPerm} />}
       {tab === 'integrations' && <IntegrationsTab canEdit={canPerm} />}
+      {tab === 'billing' && canBilling && <BillingTab />}
       {tab === 'geo' && canGeo && <GeoTab branchName={branchName} canReport={canReport} toast={toast} />}
       {tab === 'integrations' && !canPerm && (
         <p className="mt-3 text-xs text-ink-400">Signed in as {me?.user.name} — only owners and managers can change integrations.</p>
       )}
     </>
+  );
+}
+
+/* ----------------------------- plan & billing ------------------------------ */
+
+interface OwnerSubscription {
+  id: string; planId: string; planCode: string; planName: string; status: string;
+  amountMinor: number | null; billingCycle: string; currency: string; effectiveAmountMinor: number | null;
+  priceMonthly: number; priceYearly: number;
+  trialEndsAt: string | null; currentPeriodStart: string | null; currentPeriodEnd: string | null;
+  createdAt: string; updatedAt: string | null;
+}
+interface OwnerPricingEntry {
+  id: string; action: string;
+  oldPlanName: string | null; newPlanName: string | null;
+  oldAmountMinor: number | null; newAmountMinor: number | null;
+  oldBillingCycle: string | null; newBillingCycle: string | null;
+  oldStatus: string | null; newStatus: string | null;
+  note: string | null; createdAt: string;
+}
+interface OwnerBillingResponse { subscription: OwnerSubscription | null; history: OwnerPricingEntry[] }
+
+const BILLING_STATUS: Record<string, { label: string; tone: 'info' | 'success' | 'warning' | 'neutral' | 'danger' }> = {
+  trialing: { label: 'Trial', tone: 'info' },
+  active: { label: 'Active', tone: 'success' },
+  past_due: { label: 'Past due', tone: 'warning' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+  expired: { label: 'Expired', tone: 'danger' },
+};
+
+function BillingTab() {
+  const query = useQuery<OwnerBillingResponse>({
+    queryKey: ['restaurant-billing'],
+    queryFn: () => api('/api/restaurant/billing/subscription'),
+  });
+
+  if (query.isPending) return <div className="grid gap-4 lg:grid-cols-3">{[0, 1].map((i) => <Skeleton key={i} className="h-48 w-full" />)}</div>;
+  if (query.isError) {
+    return <Card><EmptyState icon={<CreditCard className="h-5 w-5" />} title="Could not load your plan" description={(query.error as Error)?.message ?? 'Please try again.'} action={<Button onClick={() => void query.refetch()}>Retry</Button>} /></Card>;
+  }
+
+  const sub = query.data?.subscription ?? null;
+  const history = query.data?.history ?? [];
+  const statusMeta = sub ? (BILLING_STATUS[sub.status] ?? { label: sub.status, tone: 'neutral' as const }) : null;
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader
+          title="Your RestroOS plan"
+          subtitle="Set by the RestroOS team for your restaurant. To change your plan or price, contact RestroOS support."
+          action={sub && statusMeta ? <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge> : undefined}
+        />
+        {sub ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl bg-ink-50 p-4 dark:bg-ink-800/50">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-400">Current plan</p>
+                <p className="mt-1 font-display text-2xl font-extrabold text-ink-900 dark:text-white">{sub.planName}</p>
+                <p className="mt-0.5 text-xs text-ink-500">Plan catalogue: {money(sub.priceMonthly)}/month · {money(sub.priceYearly)}/year</p>
+              </div>
+              <div className="text-right">
+                <p className="tabular font-display text-3xl font-extrabold text-ink-900 dark:text-white">{money(sub.effectiveAmountMinor ?? 0)}<span className="text-sm font-bold text-ink-400">/{sub.billingCycle === 'yearly' ? 'year' : 'month'}</span></p>
+                {sub.amountMinor !== null && <p className="mt-1 text-[11px] font-semibold text-ember-600 dark:text-ember-300">Custom price set for your restaurant</p>}
+              </div>
+            </div>
+            <div className="grid gap-3 text-sm sm:grid-cols-3">
+              <div className="rounded-xl border border-ink-100 p-3 dark:border-ink-800">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Trial ends</p>
+                <p className="mt-1 font-semibold text-ink-800 dark:text-ink-100">{sub.trialEndsAt ? dateTime(sub.trialEndsAt) : 'No trial'}</p>
+              </div>
+              <div className="rounded-xl border border-ink-100 p-3 dark:border-ink-800">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Current period</p>
+                <p className="mt-1 font-semibold text-ink-800 dark:text-ink-100">{sub.currentPeriodStart ? dateTime(sub.currentPeriodStart) : '—'}</p>
+              </div>
+              <div className="rounded-xl border border-ink-100 p-3 dark:border-ink-800">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Period ends</p>
+                <p className="mt-1 font-semibold text-ink-800 dark:text-ink-100">{sub.currentPeriodEnd ? dateTime(sub.currentPeriodEnd) : '—'}</p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <EmptyState icon={<CreditCard className="h-5 w-5" />} title="No plan assigned yet" description="Your restaurant is not on a paid RestroOS plan yet. Contact RestroOS support and the team will set your plan and price here — it will appear on this page right away." />
+        )}
+      </Card>
+
+      {history.length > 0 && (
+        <Card>
+          <CardHeader title="Pricing history" subtitle="Every plan or price change made by RestroOS support, newest first." />
+          <div className="space-y-2">
+            {history.map((entry) => (
+              <div key={entry.id} className="rounded-xl border border-ink-100 p-3 text-sm dark:border-ink-800">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-ink-800 dark:text-ink-100">
+                    {entry.oldPlanName ? `${entry.oldPlanName} → ` : ''}{entry.newPlanName ?? 'Plan updated'}
+                    {entry.newAmountMinor !== null && <span className="tabular"> · {money(entry.newAmountMinor)}/{entry.newBillingCycle === 'yearly' ? 'year' : 'month'}</span>}
+                  </p>
+                  <span className="text-xs text-ink-400">{dateTime(entry.createdAt)}</span>
+                </div>
+                {(entry.oldStatus && entry.oldStatus !== entry.newStatus) || entry.note ? (
+                  <p className="mt-1 text-xs text-ink-500">
+                    {entry.oldStatus && entry.oldStatus !== entry.newStatus ? `${BILLING_STATUS[entry.oldStatus]?.label ?? entry.oldStatus} → ${entry.newStatus ? (BILLING_STATUS[entry.newStatus]?.label ?? entry.newStatus) : ''}` : ''}
+                    {entry.note ? `${entry.oldStatus && entry.oldStatus !== entry.newStatus ? ' · ' : ''}“${entry.note}”` : ''}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+    </div>
   );
 }
 
